@@ -1,0 +1,3123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0A0A0A">
+<title>method-patcher — MP4 container patcher</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    color-scheme: dark;
+
+    /* Accents: white for actions, gold for key figures only */
+    --kit-white: #F2F2EE;
+    --kit-white-bright: #FFFFFF;
+    --button-ink: #0A0A0A;            /* text on white buttons */
+    --kit-gold: #D4AF37;
+    --error-red: #E5484D;
+
+    /* Backgrounds: pure, untinted neutrals */
+    --obsidian-canvas: #0A0A0A;       /* page background */
+    --obsidian-canvas-low: #070707;   /* darkest areas */
+    --charcoal-solid: #141414;        /* cards */
+    --charcoal-glass: rgba(20,20,20,.74);
+    --raised: #1F1F1F;                /* raised surfaces, menus, tooltips */
+    --raised-hover: #282828;
+    --island-fill: rgba(10,10,10,.86);
+
+    /* Text: three roles */
+    --pure-white: #F2F2EE;            /* primary text */
+    --cool-gray: #A3A3A0;             /* secondary text */
+    --lifted-slate: #878782;          /* muted text, axis labels */
+
+    /* Borders: kit white at low opacity */
+    --hairline-border: rgba(242,242,238,.08);
+    --divider-line: rgba(242,242,238,.08);
+    --glass-border: rgba(242,242,238,.12);
+    --field-border: rgba(242,242,238,.16);
+    --field-border-hover: rgba(242,242,238,.28);
+
+    /* Shadows */
+    --shadow-float: 0 12px 32px rgba(0,0,0,.45);
+    --shadow-top: inset 0 1px 0 rgba(255,255,255,.06);
+
+    /* Type */
+    --font-display: "Barlow Condensed", "Bahnschrift", "Arial Narrow", sans-serif;
+    --font-body: "Barlow", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+    /* Shape and motion */
+    --radius-card: 14px;
+    --radius-field: 8px;
+    --ease: cubic-bezier(.16, 1, .3, 1);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    min-height: 100vh;
+    background: var(--obsidian-canvas);
+    color: var(--pure-white);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font: inherit; color: inherit; }
+  ::selection { background: var(--kit-white); color: var(--button-ink); }
+  :focus-visible { outline: 2px solid var(--kit-white); outline-offset: 2px; }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* ---------------------------------------------------------------- top bar */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--island-fill);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--glass-border);
+  }
+  .topbar-inner {
+    max-width: 1200px;
+    min-height: 64px;
+    margin: 0 auto;
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand svg { display: block; flex: none; }
+  .brand-name {
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .topbar-meta {
+    display: flex;
+    gap: 28px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--lifted-slate);
+  }
+
+  /* ---------------------------------------------------------------- layout */
+  .shell { max-width: 1200px; margin: 0 auto; padding: 40px 24px 48px; }
+  .columns {
+    display: grid;
+    grid-template-columns: 400px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+  .stack { display: grid; gap: 24px; min-width: 0; }
+
+  .card {
+    min-width: 0;
+    padding: 24px;
+    background: var(--charcoal-solid);
+    border: 1px solid var(--hairline-border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-top);
+    animation: rise .24s var(--ease) both;
+  }
+  .columns > .stack:last-child .card { animation-delay: .04s; }
+  .card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .card-title {
+    margin-right: auto;
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.1;
+    text-transform: uppercase;
+  }
+  .card-note { min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 12px; color: var(--lifted-slate); }
+
+  .btn {
+    min-height: 44px;
+    padding: 0 20px;
+    border-radius: var(--radius-field);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color .15s, border-color .15s;
+  }
+  .btn-primary { border: 1px solid transparent; background: var(--kit-white); color: var(--button-ink); }
+  .btn-primary:hover { background: var(--kit-white-bright); }
+  .btn-primary:disabled { background: var(--raised); color: var(--lifted-slate); cursor: not-allowed; }
+  .btn-secondary { flex: none; border: 1px solid var(--field-border); background: transparent; }
+  .btn-secondary:hover { border-color: var(--field-border-hover); }
+
+  /* ---------------------------------------------------------------- file */
+  .dropzone {
+    display: grid;
+    justify-items: center;
+    padding: 36px 16px;
+    border: 1px dashed var(--field-border);
+    border-radius: var(--radius-field);
+    background: var(--obsidian-canvas-low);
+    text-align: center;
+    cursor: pointer;
+    transition: background-color .15s, border-color .15s;
+  }
+  .dropzone:hover { border-color: var(--field-border-hover); }
+  .dropzone.dragover { border-color: var(--kit-white); background: var(--raised); }
+  .dz-glyph { margin-bottom: 14px; color: var(--cool-gray); }
+  .dz-glyph svg { display: block; }
+  .dz-title { font-size: 16px; font-weight: 600; }
+  .dz-sub { margin-top: 4px; font-size: 14px; color: var(--cool-gray); }
+  .card-body:has(.file-row) .dropzone { padding: 16px; }
+  .card-body:has(.file-row) :is(.dz-glyph, .dz-sub) { display: none; }
+  .file-input { display: none; }
+
+  .file-list { display: grid; gap: 8px; max-height: 348px; margin-top: 12px; overflow-y: auto; list-style: none; }
+  .file-list:empty { display: none; }
+  .file-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 12px;
+    padding: 4px 12px 4px 4px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-field);
+    background: var(--raised);
+    animation: rise .24s var(--ease) both;
+  }
+  .file-row.shown { border-color: var(--field-border-hover); }
+  .file-open {
+    min-width: 0;
+    padding: 8px 8px 8px 12px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color .15s;
+  }
+  .file-open:disabled { cursor: default; }
+  .file-open:hover:not(:disabled) { background: var(--raised-hover); }
+  .file-open:focus-visible { outline-offset: -2px; }
+  .file-name { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file-sub { display: block; font-family: var(--font-mono); font-size: 12px; color: var(--cool-gray); }
+  .file-row.done .file-sub { color: var(--pure-white); }
+  .file-error { grid-column: 1 / -1; padding: 0 0 8px 12px; font-size: 14px; color: var(--error-red); overflow-wrap: anywhere; }
+  .file-error:empty { display: none; }
+  .chip-remove {
+    display: grid;
+    place-items: center;
+    width: 36px; height: 36px;
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius-field);
+    background: transparent;
+    cursor: pointer;
+    transition: background-color .15s, border-color .15s;
+  }
+  .chip-remove:hover:not(:disabled) { background: var(--raised-hover); border-color: var(--field-border-hover); }
+  .chip-remove:disabled { color: var(--lifted-slate); cursor: default; }
+  .clear-btn {
+    border: 0;
+    background: transparent;
+    font-size: 14px;
+    color: var(--cool-gray);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .clear-btn:hover { color: var(--pure-white); }
+  [hidden] { display: none !important; }
+
+  /* ---------------------------------------------------------------- settings */
+  .param-grid { display: grid; gap: 20px; }
+  .field, .toggle-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 112px;
+    align-items: center;
+    gap: 4px 16px;
+  }
+  .field-wide { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .name { display: block; font-weight: 600; }
+  .hint { display: block; font-size: 14px; line-height: 1.4; color: var(--cool-gray); }
+  input[type="number"], input[type="text"] {
+    width: 100%;
+    height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius-field);
+    background: var(--obsidian-canvas-low);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    caret-color: var(--kit-white);
+    transition: border-color .15s;
+  }
+  input:is([type="number"], [type="text"]):hover { border-color: var(--field-border-hover); }
+  input::placeholder { color: var(--lifted-slate); opacity: 1; }
+
+  .toggle { position: relative; justify-self: end; width: 48px; height: 28px; }
+  .toggle input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; z-index: 1; }
+  .toggle .track {
+    position: absolute; inset: 0;
+    border: 1px solid var(--field-border);
+    border-radius: 14px;
+    background: var(--raised);
+    transition: background-color .15s, border-color .15s;
+  }
+  .toggle .knob {
+    position: absolute;
+    top: 5px; left: 5px;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: var(--cool-gray);
+    transition: transform .2s var(--ease), background-color .15s;
+  }
+  .toggle input:hover ~ .track { border-color: var(--field-border-hover); }
+  .toggle input:checked ~ .track { background: var(--kit-white); }
+  .toggle input:checked ~ .knob { transform: translateX(20px); background: var(--button-ink); }
+  .toggle input:focus-visible ~ .track { outline: 2px solid var(--kit-white); outline-offset: 2px; }
+
+  /* ---------------------------------------------------------------- run */
+  .run-btn { width: 100%; min-height: 52px; margin-top: 28px; font-size: 16px; }
+  .progress {
+    margin-top: 16px;
+    height: 2px;
+    background: var(--divider-line);
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity .2s;
+  }
+  .progress.active { opacity: 1; }
+  .progress .fill { height: 100%; width: 0; background: var(--kit-white-bright); transition: width .25s var(--ease); }
+  .status { display: none; margin-top: 12px; align-items: flex-start; gap: 10px; font-size: 14px; color: var(--cool-gray); }
+  .status.active { display: flex; }
+  .status .msg { min-width: 0; overflow-wrap: anywhere; }
+  .status .dot { flex: none; width: 7px; height: 7px; margin-top: 7px; border-radius: 50%; background: var(--lifted-slate); }
+  .status.ok { color: var(--pure-white); }
+  .status.ok .dot { background: var(--kit-white); }
+  .status.error { color: var(--error-red); }
+  .status.error .dot { background: var(--error-red); }
+
+  /* ---------------------------------------------------------------- result */
+  .result { container-type: inline-size; }
+  #telemetry { animation: rise .24s var(--ease) both; }
+  .score {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: end;
+    gap: 24px;
+    padding: 12px 0 32px;
+    text-align: center;
+  }
+  .score-label { font-family: var(--font-mono); font-size: 12px; color: var(--lifted-slate); }
+  .score-value {
+    margin-top: 10px;
+    font-family: var(--font-display);
+    font-size: clamp(36px, 6.8cqi, 54px);
+    font-weight: 700;
+    line-height: .9;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .score-value .unit { margin-left: 4px; font-size: .4em; font-weight: 600; color: var(--cool-gray); }
+  .score-key .score-value { font-size: clamp(64px, 11.5cqi, 88px); color: var(--kit-gold); }
+  .telemetry-empty .score-value { color: var(--lifted-slate); }
+  .empty-note { padding-top: 20px; border-top: 1px solid var(--divider-line); color: var(--cool-gray); }
+
+  .tele-rows { display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; }
+  .tele-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 0;
+    border-top: 1px solid var(--divider-line);
+  }
+  .tele-row dt { font-size: 14px; color: var(--cool-gray); }
+  .tele-row dd { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+
+  .download-row { display: none; align-items: center; justify-content: space-between; gap: 16px; padding-top: 20px; border-top: 1px solid var(--divider-line); }
+  .download-row.active { display: flex; }
+  .download-name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  @container (max-width: 560px) {
+    .score { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 16px; padding-bottom: 28px; }
+    .score-key { grid-column: 1 / -1; grid-row: 1; }
+    .score-value { font-size: clamp(28px, 10.5cqi, 40px); }
+    .score-key .score-value { font-size: 80px; }
+    .tele-rows { grid-template-columns: 1fr; }
+  }
+
+  /* ---------------------------------------------------------------- log */
+  .log {
+    max-height: 260px;
+    overflow-y: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--cool-gray);
+  }
+  .log .line { display: flex; gap: 16px; }
+  .log .line + .line { margin-top: 6px; }
+  .log .ts { flex: none; color: var(--lifted-slate); }
+  .log .m { min-width: 0; overflow-wrap: anywhere; }
+  .log .line.ok .m { color: var(--pure-white); }
+  .log .line.err .m { color: var(--error-red); }
+  .log-empty { font-family: var(--font-body); font-size: 15px; }
+
+  /* ---------------------------------------------------------------- footer */
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 24px;
+    margin-top: 40px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--lifted-slate);
+  }
+
+  * { scrollbar-width: thin; scrollbar-color: var(--raised-hover) transparent; }
+
+  @media (max-width: 960px) {
+    .columns { grid-template-columns: minmax(0, 1fr); }
+    .topbar-meta span + span { display: none; }
+  }
+  @media (max-width: 560px) {
+    .shell { padding: 20px 16px 40px; }
+    .topbar-inner { padding: 0 16px; min-height: 56px; }
+    .stack, .columns { gap: 16px; }
+    .card { padding: 20px; }
+    .topbar-meta { display: none; }
+    input[type="number"], input[type="text"] { font-size: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <svg width="22" height="22" viewBox="0 0 10 10" aria-hidden="true">
+        <path d="M1 9V1h2v5h1V3h2v3h1V5h2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="square"/>
+      </svg>
+      <h1 class="brand-name">method-patcher</h1>
+    </div>
+    <div class="topbar-meta">
+      <span>H.264 + AAC only</span>
+      <span>container-level patch, no re-encode</span>
+    </div>
+  </div>
+</header>
+
+<main class="shell">
+  <div class="columns">
+
+    <!-- left column: file + settings -->
+    <div class="stack">
+      <section class="card" aria-labelledby="fileTitle">
+        <div class="card-head">
+          <h2 class="card-title" id="fileTitle">Files</h2>
+          <span class="card-note" id="filesNote">never uploaded</span>
+          <button type="button" class="clear-btn" id="clearBtn" hidden>Remove all</button>
+        </div>
+        <div class="card-body">
+          <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose MP4 files">
+            <div class="dz-glyph" aria-hidden="true">
+              <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 18V5M9 10l5-5 5 5M5 18v5h18v-5"/>
+              </svg>
+            </div>
+            <div class="dz-title">Drop .mp4 files here, or click to browse</div>
+            <div class="dz-sub">Each needs one H.264 video and one AAC audio track</div>
+          </div>
+          <input type="file" id="fileInput" class="file-input" accept=".mp4,video/mp4" multiple>
+
+          <ul class="file-list" id="fileList" aria-label="Files to patch"></ul>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="settingsTitle">
+        <div class="card-head">
+          <h2 class="card-title" id="settingsTitle">Settings</h2>
+        </div>
+        <div class="param-grid">
+          <div class="field">
+            <label for="tailFrames">
+              <span class="name">Silent tail frames</span>
+              <span class="hint">AAC frames appended, 1024 samples each</span>
+            </label>
+            <input type="number" id="tailFrames" value="18" min="0" max="10000" step="1" inputmode="numeric">
+          </div>
+          <div class="field">
+            <label for="pceSamples">
+              <span class="name">PCE samples</span>
+              <span class="hint">Last N samples use the PCE sample description</span>
+            </label>
+            <input type="number" id="pceSamples" value="8" min="0" max="10000" step="1" inputmode="numeric">
+          </div>
+          <div class="toggle-row">
+            <label for="duplicateAudio">
+              <span class="name">Duplicate audio track</span>
+              <span class="hint">Second track, sharing the same audio bytes</span>
+            </label>
+            <div class="toggle">
+              <input type="checkbox" id="duplicateAudio" checked>
+              <span class="track"></span>
+              <span class="knob"></span>
+            </div>
+          </div>
+          <div class="field field-wide">
+            <label for="artTag">
+              <span class="name">Artist tag</span>
+            </label>
+            <input type="text" id="artTag" value="" spellcheck="false" autocomplete="off" placeholder="optional, ©ART">
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-primary run-btn" id="runBtn" disabled>Run patch</button>
+
+        <div class="progress" id="progress"><div class="fill" id="progressFill"></div></div>
+        <div class="status" id="status" role="status"><span class="dot"></span><span class="msg" id="statusMsg"></span></div>
+      </section>
+    </div>
+
+    <!-- right column: result + log -->
+    <div class="stack">
+      <section class="card" aria-labelledby="resultTitle">
+        <div class="card-head">
+          <h2 class="card-title" id="resultTitle">Result</h2>
+          <span class="card-note" id="teleStamp"></span>
+        </div>
+        <div class="result">
+          <div id="telemetryEmpty" class="telemetry-empty">
+            <div class="score" aria-hidden="true">
+              <div><div class="score-label">video</div><div class="score-value">–</div></div>
+              <div><div class="score-label">A/V difference</div><div class="score-value">–</div></div>
+              <div><div class="score-label">audio</div><div class="score-value">–</div></div>
+            </div>
+            <p class="empty-note">No run yet. Add files and run the patch to see the track lengths here.</p>
+          </div>
+          <div id="telemetry" style="display:none">
+            <div class="score">
+              <div><div class="score-label">video</div><div class="score-value" id="rVideo"></div></div>
+              <div class="score-key"><div class="score-label">A/V difference</div><div class="score-value" id="tDelta"></div></div>
+              <div><div class="score-label">audio</div><div class="score-value" id="rAudio"></div></div>
+            </div>
+            <dl class="tele-rows">
+              <div class="tele-row"><dt>Audio samples</dt><dd id="tSamples"></dd></div>
+              <div class="tele-row"><dt>Output size</dt><dd id="tSize"></dd></div>
+              <div class="tele-row"><dt>Kept samples</dt><dd id="rKept"></dd></div>
+              <div class="tele-row"><dt>moov byte shift</dt><dd id="tShift"></dd></div>
+              <div class="tele-row"><dt>Dropped samples</dt><dd id="tDropped"></dd></div>
+              <div class="tele-row"><dt>Relayout mode</dt><dd id="tRelayout"></dd></div>
+              <div class="tele-row"><dt>Priming kept</dt><dd id="rPriming"></dd></div>
+              <div class="tele-row"><dt>mvhd duration</dt><dd id="rMvhd"></dd></div>
+              <div class="tele-row"><dt>Source video</dt><dd id="srcVideo"></dd></div>
+              <div class="tele-row"><dt>Source audio</dt><dd id="srcAudio"></dd></div>
+            </dl>
+            <div class="download-row" id="downloadRow">
+              <span class="download-name" id="downloadName"></span>
+              <button type="button" class="btn btn-secondary" id="redownloadBtn">Save again</button>
+              <button type="button" class="btn btn-secondary" id="saveAllBtn" hidden>Save all</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="logTitle">
+        <div class="card-head">
+          <h2 class="card-title" id="logTitle">Process log</h2>
+          <span class="card-note" id="logNote"></span>
+        </div>
+        <div class="log" id="log" tabindex="0" role="log" aria-labelledby="logTitle"><div class="log-empty">Nothing logged yet.</div></div>
+      </section>
+    </div>
+
+  </div>
+
+  <footer class="foot">
+    <span>single-file build, no backend; only the fonts load from the web</span>
+    <span>port of patcher/ (mp4box, remux, build, tail) to vanilla JS</span>
+  </footer>
+</main>
+
+<script>
+(() => {
+'use strict';
+
+/* ====================================================================== *
+ *  errors                                                                *
+ * ====================================================================== */
+
+class PatcherError extends Error {}
+class MalformedBoxError extends PatcherError {}
+class UnsupportedInputError extends PatcherError {}
+
+/* ====================================================================== *
+ *  byte helpers                                                          *
+ * ====================================================================== */
+
+const U32_MAX = 0xFFFFFFFF;
+
+function assertU32(value, label) {
+  if (!Number.isInteger(value) || value < 0 || value > U32_MAX) {
+    throw new MalformedBoxError(`${label} ${value} is out of the unsigned 32-bit range`);
+  }
+  return value;
+}
+
+function dvOf(u8) {
+  return new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+}
+
+function bytes(n) {
+  const u8 = new Uint8Array(n);
+  return { u8, dv: new DataView(u8.buffer) };
+}
+
+function putU32(dv, off, value, label) {
+  assertU32(value, label || 'u32 value');
+  dv.setUint32(off, value, false);
+}
+
+function putU64(dv, off, value, label) {
+  if (!Number.isInteger(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) {
+    throw new MalformedBoxError(`${label || 'u64 value'} ${value} is out of range`);
+  }
+  dv.setUint32(off, Math.floor(value / 4294967296), false);
+  dv.setUint32(off + 4, value % 4294967296, false);
+}
+
+/** Concatenate Uint8Arrays into one buffer. */
+function concatBytes(parts) {
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const p of parts) { out.set(p, off); off += p.length; }
+  return out;
+}
+
+function asciiBytes(text) {
+  const out = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i) & 0xFF;
+  return out;
+}
+
+function utf8Bytes(text) {
+  return new TextEncoder().encode(text);
+}
+
+function latin1Str(u8, start, end) {
+  let s = '';
+  for (let i = start; i < end; i++) s += String.fromCharCode(u8[i]);
+  return s;
+}
+
+/** Index of the first occurrence of `needle` (byte sequence) inside `hay`. */
+function indexOfBytes(hay, needle, from = 0) {
+  const n = needle.length;
+  if (n === 0) return from;
+  outer: for (let i = from; i + n <= hay.length; i++) {
+    for (let j = 0; j < n; j++) {
+      if (hay[i + j] !== needle[j]) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
+
+function formatInt(n) {
+  return n.toLocaleString('en-US');
+}
+
+function formatBytes(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function signedFormat(n, unit) {
+  const sign = n < 0 ? '−' : '+';
+  const abs = Math.abs(n);
+  const body = Number.isInteger(n) ? formatInt(abs) : abs.toFixed(3);
+  return unit ? `${sign}${body}${unit}` : `${sign}${body}`;
+}
+
+/* ====================================================================== *
+ *  MP4 box tree: lossless parsing and serialization (port of mp4box.py)   *
+ * ====================================================================== */
+
+const MAX_DEPTH = 32;
+
+/** Box types whose payload is a plain sequence of child boxes. */
+const CONTAINER_TYPES = new Set([
+  'moov', 'trak', 'mdia', 'minf', 'stbl', 'edts', 'dinf', 'udta', 'mvex', 'moof', 'traf',
+]);
+
+class Box {
+  constructor(type) {
+    this.type = type;
+    /** raw bytes for leaf boxes */
+    this.payload = null;
+    /** parsed child boxes for container boxes */
+    this.children = null;
+    this.isContainer = false;
+    /** the file used a 64-bit size header (preserved for byte-exact round trips) */
+    this.large = false;
+    /** size field was 0 (extends to end of file; only valid as the last top-level box) */
+    this.zeroSize = false;
+    /** the 4 version/flags bytes preceding the children of a `meta` full box */
+    this.metaPrefix = null;
+  }
+}
+
+function boxTypeAt(data, off) {
+  return String.fromCharCode(data[off], data[off + 1], data[off + 2], data[off + 3]);
+}
+
+function typeBytes(type) {
+  if (type.length !== 4) throw new MalformedBoxError(`box type ${type} must be exactly 4 bytes`);
+  return asciiBytes(type);
+}
+
+/** Parse top-level boxes. Throws MalformedBoxError on trailing junk. */
+function parseFileBytes(data) {
+  const boxes = parseChildren(data, 0, data.length, 0, true);
+  return boxes;
+}
+
+function parseChildren(data, start, end, depth, topLevel = false) {
+  const dv = dvOf(data);
+  const boxes = [];
+  let o = start;
+  while (o + 8 <= end) {
+    let size = dv.getUint32(o, false);
+    const boxType = latin1Str(data, o + 4, o + 8);
+    let header = 8;
+    if (size === 1) {
+      if (o + 16 > end) throw new MalformedBoxError(`box ${boxType} at offset ${o} is truncated`);
+      size = dv.getUint32(o + 8, false) * 4294967296 + dv.getUint32(o + 12, false);
+      header = 16;
+    } else if (size === 0) {
+      if (!topLevel) {
+        throw new MalformedBoxError(
+          `zero-size box ${boxType} at offset ${o} is only valid at the end of the file`);
+      }
+      if (o + 8 > end) throw new MalformedBoxError(`box ${boxType} at offset ${o} is truncated`);
+      const box = new Box(boxType);
+      box.payload = data.subarray(o + 8, end);
+      box.zeroSize = true;
+      boxes.push(box);
+      return boxes;
+    }
+    if (size < header) {
+      throw new MalformedBoxError(
+        `box ${boxType} at offset ${o} has size ${size} smaller than its ${header}-byte header`);
+    }
+    if (o + size > end) {
+      throw new MalformedBoxError(
+        `box ${boxType} at offset ${o} claims ${size} bytes but only ${end - o} remain`);
+    }
+    boxes.push(parseBox(data, o, size, header, boxType, depth));
+    o += size;
+  }
+  if (o !== end) {
+    throw new MalformedBoxError(`${end - o} unparseable trailing bytes at offset ${o}`);
+  }
+  return boxes;
+}
+
+function parseBox(data, off, size, header, boxType, depth) {
+  if (depth > MAX_DEPTH) {
+    throw new MalformedBoxError(`box tree deeper than ${MAX_DEPTH} levels at offset ${off}`);
+  }
+  const payloadStart = off + header;
+  const payloadEnd = off + size;
+  const large = header === 16;
+
+  if (boxType === 'meta') {
+    const box = parseMeta(data, payloadStart, payloadEnd, boxType, depth);
+    box.large = large;
+    return box;
+  }
+
+  if (CONTAINER_TYPES.has(boxType)) {
+    const box = new Box(boxType);
+    box.children = parseChildren(data, payloadStart, payloadEnd, depth + 1);
+    box.isContainer = true;
+    box.large = large;
+    return box;
+  }
+
+  // `ilst` and its children (e.g. '©too') usually contain single child boxes,
+  // but some tags hold raw bytes. Parse if it works out exactly; otherwise
+  // keep the payload raw. Empty payloads stay leaf boxes.
+  if ((boxType === 'ilst' || (payloadEnd > payloadStart && depth >= 2)) && boxType !== 'data') {
+    try {
+      const box = new Box(boxType);
+      box.children = parseChildren(data, payloadStart, payloadEnd, depth + 1);
+      box.isContainer = true;
+      box.large = large;
+      return box;
+    } catch (err) {
+      if (!(err instanceof MalformedBoxError)) throw err;
+      // fall through: keep as a leaf
+    }
+  }
+
+  const box = new Box(boxType);
+  box.payload = data.subarray(payloadStart, payloadEnd);
+  box.large = large;
+  return box;
+}
+
+function parseMeta(data, payloadStart, payloadEnd, boxType, depth) {
+  // `meta` is a full box: some files carry 4 version/flags bytes first.
+  try {
+    const box = new Box(boxType);
+    box.children = parseChildren(data, payloadStart + 4, payloadEnd, depth + 1);
+    box.isContainer = true;
+    box.metaPrefix = data.subarray(payloadStart, payloadStart + 4);
+    return box;
+  } catch (err) {
+    if (!(err instanceof MalformedBoxError)) throw err;
+  }
+  try {
+    const box = new Box(boxType);
+    box.children = parseChildren(data, payloadStart, payloadEnd, depth + 1);
+    box.isContainer = true;
+    return box;
+  } catch (err) {
+    if (!(err instanceof MalformedBoxError)) throw err;
+    const box = new Box(boxType);
+    box.payload = data.subarray(payloadStart, payloadEnd);
+    return box;
+  }
+}
+
+/* ------------------------------------------------------------ serialization */
+
+function boxSize(box) {
+  let bodyLen;
+  if (box.isContainer) {
+    bodyLen = (box.metaPrefix ? box.metaPrefix.length : 0);
+    for (const child of box.children) bodyLen += boxSize(child);
+  } else {
+    bodyLen = box.payload ? box.payload.length : 0;
+  }
+  if (box.zeroSize) return 8 + bodyLen;
+  const header = box.large ? 16 : 8;
+  if (!box.large && header + bodyLen > U32_MAX) {
+    throw new MalformedBoxError(
+      `box ${box.type} is ${header + bodyLen} bytes; too large for a 32-bit size header`);
+  }
+  return header + bodyLen;
+}
+
+function writeBoxInto(box, out, off) {
+  const dv = dvOf(out);
+  const type = typeBytes(box.type);
+  const header = box.zeroSize ? 8 : (box.large ? 16 : 8);
+  let o = off + header;
+  if (box.isContainer) {
+    if (box.metaPrefix && box.metaPrefix.length) {
+      out.set(box.metaPrefix, o);
+      o += box.metaPrefix.length;
+    }
+    for (const child of box.children) o = writeBoxInto(child, out, o);
+  } else if (box.payload && box.payload.length) {
+    out.set(box.payload, o);
+    o += box.payload.length;
+  }
+  if (box.zeroSize) {
+    // extends to the end of the file; re-serialized with a zero size field
+    dv.setUint32(off, 0, false);
+    out.set(type, off + 4);
+    return o;
+  }
+  const size = o - off;
+  if (box.large) {
+    dv.setUint32(off, 1, false);
+    out.set(type, off + 4);
+    putU64(dv, off + 8, size, `box ${box.type} size`);
+  } else {
+    if (size > U32_MAX) {
+      throw new MalformedBoxError(
+        `box ${box.type} is ${size} bytes; too large for a 32-bit size header`);
+    }
+    dv.setUint32(off, size, false);
+    out.set(type, off + 4);
+  }
+  return o;
+}
+
+/** Serialize a list of top-level boxes back to bytes. */
+function serialize(boxes) {
+  let total = 0;
+  for (const b of boxes) total += boxSize(b);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const b of boxes) off = writeBoxInto(b, out, off);
+  return out;
+}
+
+/** Serialize a single box (including its header) to bytes. */
+function boxBytes(box) {
+  return serialize([box]);
+}
+
+function makeBox(boxType, payload = new Uint8Array(0)) {
+  const box = new Box(boxType);
+  box.payload = payload;
+  return box;
+}
+
+/* ---------------------------------------------------------------- navigation */
+
+/** Descend a path of child box types, e.g. find(tree, 'moov', 'mdia', 'minf'). */
+function find(root, ...types) {
+  let kids;
+  if (Array.isArray(root)) kids = root;
+  else if (root && root.children) kids = root.children;
+  else return null;
+  let node = null;
+  for (const t of types) {
+    if (!kids) return null;
+    node = kids.find(c => c.type === t) || null;
+    if (node === null) return null;
+    kids = node.children;
+  }
+  return node;
+}
+
+/** Return the immediate children of `root` with the given type. */
+function findAll(root, boxType) {
+  const kids = Array.isArray(root) ? root : ((root && root.children) || []);
+  return kids.filter(c => c.type === boxType);
+}
+
+function walkTree(boxes, visit) {
+  const stack = [...boxes];
+  while (stack.length) {
+    const box = stack.pop();
+    visit(box);
+    if (box.children) for (const c of box.children) stack.push(c);
+  }
+}
+
+/* -------------------------------------------------------------- chunk shift */
+
+/**
+ * Add `delta` to every chunk offset in the tree (`stco` and `co64`).
+ * Used after any change that resizes `moov` while `mdat` follows it.
+ * Returns the number of chunk offset boxes updated.
+ */
+function shiftChunkOffsets(tree, delta) {
+  let updated = 0;
+  walkTree(tree, box => {
+    if (box.type === 'stco' || box.type === 'co64') {
+      const offsets = readStco(box);
+      const shifted = offsets.map(o => {
+        const next = o + delta;
+        if (next < 0) {
+          throw new MalformedBoxError(
+            `shifting chunk offset by ${delta} would make offset ${o} negative`);
+        }
+        return next;
+      });
+      const wide = box.type === 'co64';
+      box.payload = writeStcoPayload(shifted, wide);
+      updated += 1;
+    }
+  });
+  return updated;
+}
+
+/* ----------------------------------------------------------- sample mapping */
+
+/** Expand an `stsz` table into one size per sample. */
+function sampleSizeList(table) {
+  if (table.defaultSize) {
+    return new Array(table.sampleCount).fill(table.defaultSize);
+  }
+  return table.sizes.slice();
+}
+
+/**
+ * Map every sample to its absolute (offset, size) via `stsc`/`stco`.
+ * Chunk offsets are file-absolute. Raises MalformedBoxError when the tables
+ * are inconsistent.
+ */
+function sampleLocations(sizes, stsc, chunkOffsets) {
+  if (chunkOffsets.length === 0) {
+    if (sizes.length) {
+      throw new MalformedBoxError(`stco has no chunks but stsz lists ${sizes.length} samples`);
+    }
+    return [];
+  }
+  if (stsc.length === 0) throw new MalformedBoxError('stsc is empty but chunks exist');
+  const locations = [];
+  let sampleIndex = 0;
+  chunkOffsets.forEach((chunkStart, i) => {
+    const chunkIndex = i + 1;
+    let perChunk = 0;
+    for (const [first, count] of stsc) {
+      if (first <= chunkIndex) perChunk = count;
+    }
+    if (perChunk <= 0) {
+      throw new MalformedBoxError(
+        `chunk ${chunkIndex} maps to ${perChunk} samples per chunk in stsc`);
+    }
+    if (sampleIndex + perChunk > sizes.length) {
+      throw new MalformedBoxError(
+        `chunk ${chunkIndex} wants ${perChunk} samples but stsz has only ${sizes.length - sampleIndex} left`);
+    }
+    let position = chunkStart;
+    for (let k = 0; k < perChunk; k++) {
+      const size = sizes[sampleIndex + k];
+      locations.push([position, size]);
+      position += size;
+    }
+    sampleIndex += perChunk;
+  });
+  if (sampleIndex !== sizes.length) {
+    throw new MalformedBoxError(
+      `stsc/stco map ${sampleIndex} samples but stsz lists ${sizes.length}`);
+  }
+  return locations;
+}
+
+/* ============================================================== typed tables
+ * All readers take a box payload (everything after the 8-byte box header) and
+ * all writers return such a payload. Length checks fail with MalformedBoxError.
+ * ======================================================================== */
+
+function versionFlags(payload) {
+  need(payload, 0, 4, 'version/flags');
+  return [payload[0], (payload[1] << 16) | (payload[2] << 8) | payload[3]];
+}
+
+function versionFlagsBytes(version, flags = 0) {
+  const { u8 } = bytes(4);
+  u8[0] = version;
+  u8[1] = (flags >> 16) & 0xFF;
+  u8[2] = (flags >> 8) & 0xFF;
+  u8[3] = flags & 0xFF;
+  return u8;
+}
+
+function need(payload, off, count, what) {
+  if (off + count > payload.length) {
+    throw new MalformedBoxError(
+      `truncated ${what}: need ${count} bytes at offset ${off}, payload is ${payload.length}`);
+  }
+}
+
+/* ----------------------------------------------------------------- stts */
+
+function readStts(payload) {
+  const [version] = versionFlags(payload);
+  if (version !== 0) throw new MalformedBoxError(`unsupported stts version ${version}`);
+  const count = dvOf(payload).getUint32(4, false);
+  need(payload, 8, count * 8, 'stts entries');
+  const dv = dvOf(payload);
+  const entries = [];
+  for (let i = 0; i < count; i++) {
+    entries.push([dv.getUint32(8 + i * 8, false), dv.getUint32(12 + i * 8, false)]);
+  }
+  return entries;
+}
+
+function writeStts(entries) {
+  const { u8, dv } = bytes(8 + entries.length * 8);
+  u8.set(versionFlagsBytes(0), 0);
+  putU32(dv, 4, entries.length, 'stts entry count');
+  entries.forEach(([count, delta], i) => {
+    putU32(dv, 8 + i * 8, count, 'stts sample_count');
+    putU32(dv, 12 + i * 8, delta, 'stts sample_delta');
+  });
+  return u8;
+}
+
+/* ----------------------------------------------------------------- stsz */
+
+function readStsz(payload) {
+  const [version] = versionFlags(payload);
+  if (version !== 0) throw new MalformedBoxError(`unsupported stsz version ${version}`);
+  const dv = dvOf(payload);
+  const defaultSize = dv.getUint32(4, false);
+  const count = dv.getUint32(8, false);
+  if (defaultSize) return { defaultSize, sampleCount: count, sizes: [] };
+  need(payload, 12, count * 4, 'stsz sizes');
+  const sizes = new Array(count);
+  for (let i = 0; i < count; i++) sizes[i] = dv.getUint32(12 + i * 4, false);
+  return { defaultSize: 0, sampleCount: count, sizes };
+}
+
+function writeStsz(table) {
+  if (table.defaultSize) {
+    if (table.sizes && table.sizes.length) {
+      throw new MalformedBoxError('stsz with defaultSize also has per-sample sizes');
+    }
+    const { u8, dv } = bytes(12);
+    u8.set(versionFlagsBytes(0), 0);
+    putU32(dv, 4, table.defaultSize, 'stsz default_size');
+    putU32(dv, 8, table.sampleCount, 'stsz sample_count');
+    return u8;
+  }
+  if (table.sizes.length !== table.sampleCount) {
+    throw new MalformedBoxError(
+      `stsz sample_count ${table.sampleCount} != ${table.sizes.length} sizes`);
+  }
+  const { u8, dv } = bytes(12 + table.sizes.length * 4);
+  u8.set(versionFlagsBytes(0), 0);
+  putU32(dv, 4, 0, 'stsz default_size');
+  putU32(dv, 8, table.sizes.length, 'stsz sample_count');
+  table.sizes.forEach((s, i) => putU32(dv, 12 + i * 4, s, 'stsz sample size'));
+  return u8;
+}
+
+/* ----------------------------------------------------------------- stsc */
+
+function readStsc(payload) {
+  const [version] = versionFlags(payload);
+  if (version !== 0) throw new MalformedBoxError(`unsupported stsc version ${version}`);
+  const count = dvOf(payload).getUint32(4, false);
+  need(payload, 8, count * 12, 'stsc entries');
+  const dv = dvOf(payload);
+  const entries = [];
+  for (let i = 0; i < count; i++) {
+    entries.push([
+      dv.getUint32(8 + i * 12, false),
+      dv.getUint32(12 + i * 12, false),
+      dv.getUint32(16 + i * 12, false),
+    ]);
+  }
+  return entries;
+}
+
+function writeStsc(entries) {
+  const { u8, dv } = bytes(8 + entries.length * 12);
+  u8.set(versionFlagsBytes(0), 0);
+  putU32(dv, 4, entries.length, 'stsc entry count');
+  entries.forEach(([a, b, c], i) => {
+    putU32(dv, 8 + i * 12, a, 'stsc first_chunk');
+    putU32(dv, 12 + i * 12, b, 'stsc samples_per_chunk');
+    putU32(dv, 16 + i * 12, c, 'stsc sample_description_index');
+  });
+  return u8;
+}
+
+/* ------------------------------------------------------------- stco/co64 */
+
+function readStco(box) {
+  if (box.type !== 'stco' && box.type !== 'co64') {
+    throw new MalformedBoxError(`read_stco expects an stco/co64 box, got ${box.type}`);
+  }
+  const payload = box.payload;
+  const [version] = versionFlags(payload);
+  if (version !== 0) throw new MalformedBoxError(`unsupported ${box.type} version ${version}`);
+  const count = dvOf(payload).getUint32(4, false);
+  const wide = box.type === 'co64';
+  need(payload, 8, count * (wide ? 8 : 4), 'chunk offsets');
+  const dv = dvOf(payload);
+  const offsets = new Array(count);
+  for (let i = 0; i < count; i++) {
+    offsets[i] = wide
+      ? dv.getUint32(8 + i * 8, false) * 4294967296 + dv.getUint32(12 + i * 8, false)
+      : dv.getUint32(8 + i * 4, false);
+  }
+  return offsets;
+}
+
+function writeStcoPayload(offsets, wide) {
+  if (!wide && offsets.some(o => o > U32_MAX)) {
+    throw new MalformedBoxError('chunk offset above 4 GiB requires co64');
+  }
+  const { u8, dv } = bytes(8 + offsets.length * (wide ? 8 : 4));
+  u8.set(versionFlagsBytes(0), 0);
+  putU32(dv, 4, offsets.length, 'chunk count');
+  offsets.forEach((o, i) => {
+    if (wide) putU64(dv, 8 + i * 8, o, 'chunk offset');
+    else putU32(dv, 8 + i * 4, o, 'chunk offset');
+  });
+  return u8;
+}
+
+function makeStcoBox(offsets) {
+  const wide = offsets.some(o => o > U32_MAX);
+  const box = new Box(wide ? 'co64' : 'stco');
+  box.payload = writeStcoPayload(offsets, wide);
+  return box;
+}
+
+/* ---------------------------------------------------------- stss / ctts */
+
+function readStss(payload) {
+  const [version] = versionFlags(payload);
+  if (version !== 0) throw new MalformedBoxError(`unsupported stss version ${version}`);
+  const count = dvOf(payload).getUint32(4, false);
+  need(payload, 8, count * 4, 'stss entries');
+  const dv = dvOf(payload);
+  const samples = new Array(count);
+  for (let i = 0; i < count; i++) samples[i] = dv.getUint32(8 + i * 4, false);
+  return samples;
+}
+
+function writeStss(samples) {
+  const { u8, dv } = bytes(8 + samples.length * 4);
+  u8.set(versionFlagsBytes(0), 0);
+  putU32(dv, 4, samples.length, 'stss entry count');
+  samples.forEach((s, i) => putU32(dv, 8 + i * 4, s, 'stss sample number'));
+  return u8;
+}
+
+function readCtts(payload) {
+  const [version] = versionFlags(payload);
+  const count = dvOf(payload).getUint32(4, false);
+  need(payload, 8, count * 8, 'ctts entries');
+  const dv = dvOf(payload);
+  const entries = [];
+  for (let i = 0; i < count; i++) {
+    entries.push([
+      dv.getUint32(8 + i * 8, false),
+      version === 1 ? dv.getInt32(12 + i * 8, false) : dv.getUint32(12 + i * 8, false),
+    ]);
+  }
+  return [version, entries];
+}
+
+function writeCtts(version, entries) {
+  if (version !== 0 && version !== 1) {
+    throw new MalformedBoxError(`unsupported ctts version ${version}`);
+  }
+  const { u8, dv } = bytes(8 + entries.length * 8);
+  u8.set(versionFlagsBytes(version), 0);
+  putU32(dv, 4, entries.length, 'ctts entry count');
+  entries.forEach(([c, o], i) => {
+    putU32(dv, 8 + i * 8, c, 'ctts sample_count');
+    dv.setInt32(12 + i * 8, o, false); // v1 offsets are signed; v0 stays in range
+  });
+  return u8;
+}
+
+/* ----------------------------------------------------------------- elst */
+
+function readElst(payload) {
+  const [version] = versionFlags(payload);
+  const count = dvOf(payload).getUint32(4, false);
+  const dv = dvOf(payload);
+  const entries = [];
+  if (version === 0) {
+    need(payload, 8, count * 12, 'elst entries');
+    for (let i = 0; i < count; i++) {
+      entries.push({
+        segmentDuration: dv.getUint32(8 + i * 12, false),
+        mediaTime: dv.getInt32(12 + i * 12, false),
+        mediaRateInteger: dv.getInt16(16 + i * 12, false),
+        mediaRateFraction: dv.getInt16(18 + i * 12, false),
+      });
+    }
+    return [version, entries];
+  }
+  if (version === 1) {
+    need(payload, 8, count * 20, 'elst entries');
+    for (let i = 0; i < count; i++) {
+      const base = 8 + i * 20;
+      entries.push({
+        segmentDuration: dv.getUint32(base, false) * 4294967296 + dv.getUint32(base + 4, false),
+        mediaTime: readSigned64(dv, base + 8),
+        mediaRateInteger: dv.getInt16(base + 16, false),
+        mediaRateFraction: dv.getInt16(base + 18, false),
+      });
+    }
+    return [version, entries];
+  }
+  throw new MalformedBoxError(`unsupported elst version ${version}`);
+}
+
+function readSigned64(dv, off) {
+  const hi = dv.getInt32(off, false);
+  const lo = dv.getUint32(off + 4, false);
+  return hi * 4294967296 + lo;
+}
+
+function putSigned64(dv, off, value) {
+  if (value < 0) {
+    dv.setUint32(off, 0xFFFFFFFF, false);
+    dv.setUint32(off + 4, value + 4294967296, false);
+  } else {
+    putU64(dv, off, value, 'signed 64-bit value');
+  }
+}
+
+function writeElst(version, entries) {
+  if (version !== 0 && version !== 1) {
+    throw new MalformedBoxError(`unsupported elst version ${version}`);
+  }
+  const stride = version === 0 ? 12 : 20;
+  const { u8, dv } = bytes(8 + entries.length * stride);
+  u8.set(versionFlagsBytes(version), 0);
+  putU32(dv, 4, entries.length, 'elst entry count');
+  entries.forEach((e, i) => {
+    const base = 8 + i * stride;
+    if (version === 0) {
+      if (e.segmentDuration > U32_MAX) {
+        throw new MalformedBoxError('elst v0 segment_duration above 32 bits; use version 1');
+      }
+      putU32(dv, base, e.segmentDuration, 'elst segment_duration');
+      dv.setInt32(base + 4, e.mediaTime, false);
+      dv.setInt16(base + 8, e.mediaRateInteger, false);
+      dv.setInt16(base + 10, e.mediaRateFraction, false);
+    } else {
+      putU64(dv, base, e.segmentDuration, 'elst segment_duration');
+      putSigned64(dv, base + 8, e.mediaTime);
+      dv.setInt16(base + 16, e.mediaRateInteger, false);
+      dv.setInt16(base + 18, e.mediaRateFraction, false);
+    }
+  });
+  return u8;
+}
+
+/* ----------------------------------------------------------------- mdhd */
+
+function readMdhd(payload) {
+  const [version, flags] = versionFlags(payload);
+  const dv = dvOf(payload);
+  if (version === 0) {
+    need(payload, 4, 20, 'mdhd v0 body');
+    return {
+      version, flags,
+      creationTime: dv.getUint32(4, false),
+      modificationTime: dv.getUint32(8, false),
+      timescale: dv.getUint32(12, false),
+      duration: dv.getUint32(16, false),
+      language: (payload[20] << 8) | payload[21],
+      quality: (payload[22] << 8) | payload[23],
+    };
+  }
+  if (version === 1) {
+    need(payload, 4, 32, 'mdhd v1 body');
+    return {
+      version, flags,
+      creationTime: dv.getUint32(4, false) * 4294967296 + dv.getUint32(8, false),
+      modificationTime: dv.getUint32(12, false) * 4294967296 + dv.getUint32(16, false),
+      timescale: dv.getUint32(20, false),
+      duration: dv.getUint32(24, false) * 4294967296 + dv.getUint32(28, false),
+      language: (payload[32] << 8) | payload[33],
+      quality: (payload[34] << 8) | payload[35],
+    };
+  }
+  throw new MalformedBoxError(`unsupported mdhd version ${version}`);
+}
+
+function writeMdhd(md) {
+  const head = versionFlagsBytes(md.version, md.flags);
+  if (md.version === 0) {
+    if (md.duration > U32_MAX) {
+      throw new MalformedBoxError('mdhd v0 duration above 32 bits; use version 1');
+    }
+    const { u8, dv } = bytes(4 + 24);
+    u8.set(head, 0);
+    putU32(dv, 4, md.creationTime, 'mdhd creation_time');
+    putU32(dv, 8, md.modificationTime, 'mdhd modification_time');
+    putU32(dv, 12, md.timescale, 'mdhd timescale');
+    putU32(dv, 16, md.duration, 'mdhd duration');
+    putU16(dv, 20, md.language, 'mdhd language');
+    putU16(dv, 22, md.quality, 'mdhd quality');
+    return u8;
+  }
+  if (md.version === 1) {
+    const { u8, dv } = bytes(4 + 32);
+    u8.set(head, 0);
+    putU64(dv, 4, md.creationTime, 'mdhd creation_time');
+    putU64(dv, 12, md.modificationTime, 'mdhd modification_time');
+    putU32(dv, 20, md.timescale, 'mdhd timescale');
+    putU64(dv, 24, md.duration, 'mdhd duration');
+    putU16(dv, 32, md.language, 'mdhd language');
+    putU16(dv, 34, md.quality, 'mdhd quality');
+    return u8;
+  }
+  throw new MalformedBoxError(`unsupported mdhd version ${md.version}`);
+}
+
+function putU16(dv, off, value, label) {
+  if (!Number.isInteger(value) || value < 0 || value > 0xFFFF) {
+    throw new MalformedBoxError(`${label || 'u16 value'} ${value} is out of the unsigned 16-bit range`);
+  }
+  dv.setUint16(off, value, false);
+}
+
+/* ----------------------------------------------------------------- mvhd */
+
+function readMvhd(payload) {
+  const [version, flags] = versionFlags(payload);
+  const dv = dvOf(payload);
+  if (version === 0) {
+    need(payload, 4, 96, 'mvhd v0 body');
+    return {
+      version, flags,
+      creationTime: dv.getUint32(4, false),
+      modificationTime: dv.getUint32(8, false),
+      timescale: dv.getUint32(12, false),
+      duration: dv.getUint32(16, false),
+      rate: dv.getUint32(20, false),
+      volume: (payload[24] << 8) | payload[25],
+      matrix: payload.slice(36, 72),
+      nextTrackId: dv.getUint32(96, false),
+    };
+  }
+  if (version === 1) {
+    need(payload, 4, 108, 'mvhd v1 body');
+    return {
+      version, flags,
+      creationTime: dv.getUint32(4, false) * 4294967296 + dv.getUint32(8, false),
+      modificationTime: dv.getUint32(12, false) * 4294967296 + dv.getUint32(16, false),
+      timescale: dv.getUint32(20, false),
+      duration: dv.getUint32(24, false) * 4294967296 + dv.getUint32(28, false),
+      rate: dv.getUint32(32, false),
+      volume: (payload[36] << 8) | payload[37],
+      matrix: payload.slice(48, 84),
+      nextTrackId: dv.getUint32(108, false),
+    };
+  }
+  throw new MalformedBoxError(`unsupported mvhd version ${version}`);
+}
+
+function writeMvhd(mv) {
+  const head = versionFlagsBytes(mv.version, mv.flags);
+  const tailLen = 4 /*rate*/ + 2 /*volume*/ + 10 /*reserved*/ + 36 /*matrix*/ + 24 /*pre_defined*/ + 4 /*next_track_id*/;
+  if (mv.version === 0) {
+    if (mv.duration > U32_MAX) {
+      throw new MalformedBoxError('mvhd v0 duration above 32 bits; use version 1');
+    }
+    const { u8, dv } = bytes(4 + 16 + tailLen);
+    u8.set(head, 0);
+    putU32(dv, 4, mv.creationTime, 'mvhd creation_time');
+    putU32(dv, 8, mv.modificationTime, 'mvhd modification_time');
+    putU32(dv, 12, mv.timescale, 'mvhd timescale');
+    putU32(dv, 16, mv.duration, 'mvhd duration');
+    putU32(dv, 20, mv.rate, 'mvhd rate');
+    putU16(dv, 24, mv.volume, 'mvhd volume');
+    // bytes 26..35 reserved (zero), matrix at 36, pre_defined at 72 (zero)
+    u8.set(mv.matrix, 36);
+    putU32(dv, 96, mv.nextTrackId, 'mvhd next_track_id');
+    return u8;
+  }
+  if (mv.version === 1) {
+    const { u8, dv } = bytes(4 + 28 + tailLen);
+    u8.set(head, 0);
+    putU64(dv, 4, mv.creationTime, 'mvhd creation_time');
+    putU64(dv, 12, mv.modificationTime, 'mvhd modification_time');
+    putU32(dv, 20, mv.timescale, 'mvhd timescale');
+    putU64(dv, 24, mv.duration, 'mvhd duration');
+    putU32(dv, 32, mv.rate, 'mvhd rate');
+    putU16(dv, 36, mv.volume, 'mvhd volume');
+    u8.set(mv.matrix, 48);
+    putU32(dv, 108, mv.nextTrackId, 'mvhd next_track_id');
+    return u8;
+  }
+  throw new MalformedBoxError(`unsupported mvhd version ${mv.version}`);
+}
+
+/* ----------------------------------------------------------------- tkhd */
+
+function readTkhd(payload) {
+  const [version, flags] = versionFlags(payload);
+  const dv = dvOf(payload);
+  if (version === 0) {
+    need(payload, 4, 80, 'tkhd v0 body');
+    return {
+      version, flags,
+      creationTime: dv.getUint32(4, false),
+      modificationTime: dv.getUint32(8, false),
+      trackId: dv.getUint32(12, false),
+      reserved: dv.getUint32(16, false),
+      duration: dv.getUint32(20, false),
+      layer: (payload[32] << 8) | payload[33],
+      alternateGroup: (payload[34] << 8) | payload[35],
+      volume: (payload[36] << 8) | payload[37],
+      matrix: payload.slice(40, 76),
+      width: dv.getUint32(76, false),
+      height: dv.getUint32(80, false),
+    };
+  }
+  if (version === 1) {
+    need(payload, 4, 92, 'tkhd v1 body');
+    return {
+      version, flags,
+      creationTime: dv.getUint32(4, false) * 4294967296 + dv.getUint32(8, false),
+      modificationTime: dv.getUint32(12, false) * 4294967296 + dv.getUint32(16, false),
+      trackId: dv.getUint32(20, false),
+      reserved: dv.getUint32(24, false),
+      duration: dv.getUint32(28, false) * 4294967296 + dv.getUint32(32, false),
+      layer: (payload[44] << 8) | payload[45],
+      alternateGroup: (payload[46] << 8) | payload[47],
+      volume: (payload[48] << 8) | payload[49],
+      matrix: payload.slice(52, 88),
+      width: dv.getUint32(88, false),
+      height: dv.getUint32(92, false),
+    };
+  }
+  throw new MalformedBoxError(`unsupported tkhd version ${version}`);
+}
+
+function writeTkhd(tk) {
+  const head = versionFlagsBytes(tk.version, tk.flags);
+  const mid = 8 /*reserved*/ + 2 /*layer*/ + 2 /*alternate_group*/ + 2 /*volume*/ + 2 /*reserved*/ + 36 /*matrix*/ + 8 /*width/height*/;
+  if (tk.version === 0) {
+    if (tk.duration > U32_MAX) {
+      throw new MalformedBoxError('tkhd v0 duration above 32 bits; use version 1');
+    }
+    const { u8, dv } = bytes(4 + 16 + 4 + mid);
+    u8.set(head, 0);
+    putU32(dv, 4, tk.creationTime, 'tkhd creation_time');
+    putU32(dv, 8, tk.modificationTime, 'tkhd modification_time');
+    putU32(dv, 12, tk.trackId, 'tkhd track_id');
+    putU32(dv, 16, tk.reserved, 'tkhd reserved');
+    putU32(dv, 20, tk.duration, 'tkhd duration');
+    // bytes 24..31 reserved (zero)
+    putS16(dv, 32, tk.layer, 'tkhd layer');
+    putS16(dv, 34, tk.alternateGroup, 'tkhd alternate_group');
+    putU16(dv, 36, tk.volume, 'tkhd volume');
+    u8.set(tk.matrix, 40);
+    putU32(dv, 76, tk.width, 'tkhd width');
+    putU32(dv, 80, tk.height, 'tkhd height');
+    return u8;
+  }
+  if (tk.version === 1) {
+    const { u8, dv } = bytes(4 + 32 + mid);
+    u8.set(head, 0);
+    putU64(dv, 4, tk.creationTime, 'tkhd creation_time');
+    putU64(dv, 12, tk.modificationTime, 'tkhd modification_time');
+    putU32(dv, 20, tk.trackId, 'tkhd track_id');
+    putU32(dv, 24, tk.reserved, 'tkhd reserved');
+    putU64(dv, 28, tk.duration, 'tkhd duration');
+    putS16(dv, 44, tk.layer, 'tkhd layer');
+    putS16(dv, 46, tk.alternateGroup, 'tkhd alternate_group');
+    putU16(dv, 48, tk.volume, 'tkhd volume');
+    u8.set(tk.matrix, 52);
+    putU32(dv, 88, tk.width, 'tkhd width');
+    putU32(dv, 92, tk.height, 'tkhd height');
+    return u8;
+  }
+  throw new MalformedBoxError(`unsupported tkhd version ${tk.version}`);
+}
+
+function putS16(dv, off, value, label) {
+  if (!Number.isInteger(value) || value < -0x8000 || value > 0x7FFF) {
+    throw new MalformedBoxError(`${label || 's16 value'} ${value} is out of the signed 16-bit range`);
+  }
+  dv.setInt16(off, value, false);
+}
+
+/* ----------------------------------------------------------------- stsd */
+
+/** Read (version/flags bytes, raw sample entry bytes). */
+function readStsd(payload) {
+  const vflags = payload.slice(0, 4);
+  const dv = dvOf(payload);
+  const count = dv.getUint32(4, false);
+  const entries = [];
+  let o = 8;
+  for (let i = 0; i < count; i++) {
+    need(payload, o, 8, `stsd entry ${i + 1} header`);
+    const size = dv.getUint32(o, false);
+    if (size < 8 || o + size > payload.length) {
+      throw new MalformedBoxError(`stsd entry ${i + 1} has bad size ${size} at offset ${o}`);
+    }
+    entries.push(payload.slice(o, o + size));
+    o += size;
+  }
+  if (o !== payload.length) {
+    throw new MalformedBoxError(`${payload.length - o} trailing bytes inside stsd`);
+  }
+  return [vflags, entries];
+}
+
+function writeStsd(vflags, entries) {
+  if (vflags.length !== 4) throw new MalformedBoxError('stsd version/flags must be 4 bytes');
+  const entryBytes = concatBytes(entries);
+  const { u8, dv } = bytes(8 + entryBytes.length);
+  u8.set(vflags, 0);
+  putU32(dv, 4, entries.length, 'stsd entry count');
+  u8.set(entryBytes, 8);
+  return u8;
+}
+
+/* ----------------------------------------------------------------- hdlr */
+
+/** Read (pre_defined, handler_type, reserved bytes, name bytes). */
+function readHdlr(payload) {
+  need(payload, 0, 24, 'hdlr body');
+  const dv = dvOf(payload);
+  const preDefined = dv.getUint32(0, false);
+  const handlerType = latin1Str(payload, 8, 12);
+  return [preDefined, handlerType, payload.slice(12, 24), payload.slice(24)];
+}
+
+function writeHdlr(preDefined, handlerType, name, reserved) {
+  const reservedBytes = reserved || new Uint8Array(12);
+  if (reservedBytes.length !== 12) {
+    throw new MalformedBoxError(`hdlr reserved field must be 12 bytes, got ${reservedBytes.length}`);
+  }
+  const handler = asciiBytes(handlerType);
+  if (handler.length !== 4) {
+    throw new MalformedBoxError(`handler_type must be 4 bytes, got ${handlerType}`);
+  }
+  const { u8, dv } = bytes(24 + name.length);
+  u8.set(versionFlagsBytes(0), 0);
+  putU32(dv, 4, preDefined, 'hdlr pre_defined');
+  u8.set(handler, 8);
+  u8.set(reservedBytes, 12);
+  u8.set(name, 24);
+  return u8;
+}
+
+/* --------------------------------------------------------- small helpers */
+
+function packLanguage(lang) {
+  if (lang.length !== 3 || !/^[a-zA-Z]{3}$/.test(lang)) {
+    throw new MalformedBoxError(`language code must be 3 letters, got ${lang}`);
+  }
+  let value = 0;
+  for (const ch of lang.toLowerCase()) {
+    value = (value << 5) | (ch.charCodeAt(0) - 0x60);
+  }
+  return value;
+}
+
+function unpackLanguage(value) {
+  return [10, 5, 0].map(shift => String.fromCharCode(0x60 + ((value >> shift) & 0x1F))).join('');
+}
+
+/* ====================================================================== *
+ *  stage 1: input validation & faststart normalization (port of remux.py *
+ *  without the ffmpeg subprocess: container-level normalization only)    *
+ * ====================================================================== */
+
+function stsdEntryType(entry) {
+  if (entry.length < 8) return '????';
+  return latin1Str(entry, 4, 8);
+}
+
+/**
+ * Validate the input, force moov before mdat (+faststart) and normalize the
+ * movie timescale to 1000. Operates in place on the parsed top-level list.
+ */
+function stage1Normalize(tree) {
+  const types = tree.map(b => b.type);
+
+  if (!types.includes('ftyp')) {
+    throw new UnsupportedInputError('input is not an MP4 container (no ftyp box found)');
+  }
+  if (types.includes('moof') || types.includes('mvex')) {
+    throw new UnsupportedInputError('input is a fragmented MP4; not supported');
+  }
+  const moov = find(tree, 'moov');
+  if (!moov) {
+    throw new UnsupportedInputError('input has no moov box; not a playable MP4 movie');
+  }
+  if (types.filter(t => t === 'mdat').length > 1) {
+    throw new UnsupportedInputError('input has multiple mdat boxes; not supported');
+  }
+  const mdat = tree.find(b => b.type === 'mdat');
+  if (!mdat) {
+    throw new UnsupportedInputError('input has no mdat box; not a playable MP4 movie');
+  }
+
+  const traks = findAll(moov, 'trak');
+  const videoTraks = [];
+  const audioTraks = [];
+  for (const trak of traks) {
+    const hdlr = find(trak, 'mdia', 'hdlr');
+    if (!hdlr) continue;
+    const handler = readHdlr(hdlr.payload)[1];
+    if (handler === 'vide') videoTraks.push(trak);
+    else if (handler === 'soun') audioTraks.push(trak);
+  }
+  if (!videoTraks.length) throw new UnsupportedInputError('input has no video track');
+  if (!audioTraks.length) throw new UnsupportedInputError('input has no audio track; not supported in v1');
+  if (videoTraks.length > 1) {
+    throw new UnsupportedInputError(`input has ${videoTraks.length} video streams; expected exactly 1`);
+  }
+  if (audioTraks.length > 1) {
+    throw new UnsupportedInputError(`input has ${audioTraks.length} audio streams; expected exactly 1`);
+  }
+  if (traks.length > videoTraks.length + audioTraks.length) {
+    throw new UnsupportedInputError(
+      `input has ${traks.length} tracks; expected exactly 2 (1 video + 1 audio)`);
+  }
+  const videoTrak = videoTraks[0];
+  const audioTrak = audioTraks[0];
+
+  const vstsd = find(videoTrak, 'mdia', 'minf', 'stbl', 'stsd');
+  if (!vstsd) throw new UnsupportedInputError('video track has no stsd box');
+  const [_vf, vEntries] = readStsd(vstsd.payload);
+  if (!vEntries.length) throw new UnsupportedInputError('video stsd has no sample entries');
+  const vcodec = stsdEntryType(vEntries[0]);
+  if (vcodec !== 'avc1') {
+    throw new UnsupportedInputError(`video codec is '${vcodec}'; expected h264 (avc1)`);
+  }
+
+  const astsd = find(audioTrak, 'mdia', 'minf', 'stbl', 'stsd');
+  if (!astsd) throw new UnsupportedInputError('audio track has no stsd box');
+  const [_af, aEntries] = readStsd(astsd.payload);
+  if (!aEntries.length) throw new UnsupportedInputError('audio stsd has no sample entries');
+  const acodec = stsdEntryType(aEntries[0]);
+  if (acodec !== 'mp4a') {
+    throw new UnsupportedInputError(`audio codec is '${acodec}'; expected aac (mp4a)`);
+  }
+
+  // +faststart: if mdat comes first, reorder the top-level boxes so that
+  // ftyp/moov precede mdat, then shift every stco/co64 by the same delta.
+  const moovIndex = tree.indexOf(moov);
+  const mdatIndex = tree.indexOf(mdat);
+  if (moovIndex > mdatIndex) {
+    const ftyp = tree.find(b => b.type === 'ftyp');
+    const oldStart = sumSizes(tree, 0, mdatIndex) + (mdat.large ? 16 : 8);
+    const rest = tree.filter(b => b !== ftyp && b !== moov);
+    tree.length = 0;
+    if (ftyp) tree.push(ftyp);
+    tree.push(moov, ...rest);
+    const newMdatIndex = tree.indexOf(mdat);
+    const newStart = sumSizes(tree, 0, newMdatIndex) + (mdat.large ? 16 : 8);
+    const delta = newStart - oldStart;
+    const shifted = shiftChunkOffsets(tree, delta);
+    if (shifted === 0) {
+      throw new PatcherError('faststart reorder found no chunk offset boxes to shift');
+    }
+  }
+
+  // Normalize the movie timescale to 1000, scaling movie/track durations and
+  // edit-list segment durations proportionally.
+  const mvhdBox = find(moov, 'mvhd');
+  if (!mvhdBox) throw new UnsupportedInputError('moov has no mvhd box');
+  const mvhd = readMvhd(mvhdBox.payload);
+  if (mvhd.timescale !== 1000) {
+    const ts = mvhd.timescale;
+    const scale = v => Math.round(v * 1000 / ts);
+    mvhd.timescale = 1000;
+    mvhd.duration = scale(mvhd.duration);
+    mvhdBox.payload = writeMvhd(mvhd);
+    for (const trak of findAll(moov, 'trak')) {
+      const tkhdBox = find(trak, 'tkhd');
+      if (tkhdBox) {
+        const tkhd = readTkhd(tkhdBox.payload);
+        tkhd.duration = scale(tkhd.duration);
+        tkhdBox.payload = writeTkhd(tkhd);
+      }
+      const elstBox = find(trak, 'edts', 'elst');
+      if (elstBox) {
+        const [version, entries] = readElst(elstBox.payload);
+        for (const e of entries) e.segmentDuration = scale(e.segmentDuration);
+        elstBox.payload = writeElst(version, entries);
+      }
+    }
+  }
+
+  return { videoTrak, audioTrak };
+}
+
+function sumSizes(boxes, start, end) {
+  let total = 0;
+  for (let i = start; i < end; i++) total += boxSize(boxes[i]);
+  return total;
+}
+
+/* ====================================================================== *
+ *  silent AAC tail generation (port of tail.py, no ffmpeg: a raw AAC-LC  *
+ *  bitstream writer replaces the anullsrc subprocess)                    *
+ * ====================================================================== */
+
+const ID_SCE = 0x0;
+const ID_CPE = 0x1;
+const ID_FIL = 0x6;
+const ID_END = 0x7;
+
+const AAC_FRAME_SAMPLES = 1024;
+
+/** The encoder tag written to ©too and into the first FIL element. */
+const ENCODER_TAG = 'Lavf62.0.102';
+
+class BitWriter {
+  constructor() { this.bits = []; }
+
+  write(value, width) {
+    for (let shift = width - 1; shift >= 0; shift--) {
+      this.bits.push((value >> shift) & 1);
+    }
+  }
+
+  writeBytes(u8) {
+    for (let i = 0; i < u8.length; i++) this.write(u8[i], 8);
+  }
+
+  toBytes() {
+    while (this.bits.length % 8) this.bits.push(0);
+    const out = new Uint8Array(this.bits.length / 8);
+    for (let i = 0; i < this.bits.length; i++) {
+      if (this.bits[i]) out[i >> 3] |= 1 << (7 - (i & 7));
+    }
+    return out;
+  }
+}
+
+/** Silent AAC-LC single-channel or pair element (global_gain = 0, max_sfb = 0). */
+function writeSilentElement(w, channels) {
+  if (channels === 1) {
+    w.write(ID_SCE, 3);
+    w.write(0, 4);            // element_instance_tag
+    w.write(0, 8);            // global_gain = 0
+    w.write(0, 1);            // ics_reserved_bit
+    w.write(0, 2);            // window_sequence: ONLY_LONG_SEQUENCE
+    w.write(0, 1);            // window_shape
+    w.write(0, 6);            // max_sfb = 0
+    w.write(0, 1);            // predictor_data_present
+    w.write(0, 1);            // pulse_data_present
+    w.write(0, 1);            // tns_data_present
+    w.write(0, 1);            // gain_control_data_present
+    // max_sfb = 0: no section_data, scale_factor_data or spectral_data
+  } else {
+    w.write(ID_CPE, 3);
+    w.write(0, 4);            // element_instance_tag
+    w.write(0, 1);            // common_window = 0: full ICS per channel
+    for (let ch = 0; ch < 2; ch++) {
+      w.write(0, 8);          // global_gain = 0
+      w.write(0, 1);          // ics_reserved_bit
+      w.write(0, 2);          // window_sequence: ONLY_LONG_SEQUENCE
+      w.write(0, 1);          // window_shape
+      w.write(0, 6);          // max_sfb = 0
+      w.write(0, 1);          // predictor_data_present
+      w.write(0, 1);          // pulse_data_present
+      w.write(0, 1);          // tns_data_present
+      w.write(0, 1);          // gain_control_data_present
+    }
+  }
+}
+
+/**
+ * Build one silent AAC access unit. The first frame embeds the encoder tag
+ * string in a FIL element (as in the reference tail); the remaining frames
+ * are minimal silent SCE/CPE + END frames.
+ */
+function silentFrameBytes(channels, filText) {
+  const w = new BitWriter();
+  if (filText) {
+    const payload = asciiBytes(filText);
+    w.write(ID_FIL, 3);
+    if (payload.length < 15) {
+      w.write(payload.length, 4);
+    } else {
+      w.write(15, 4);
+      w.write(payload.length - 14, 8);
+    }
+    w.writeBytes(payload);
+  }
+  writeSilentElement(w, channels);
+  w.write(ID_END, 3);
+  return w.toBytes();
+}
+
+/** Generate `frameCount` silent AAC frames; returns the raw access units. */
+function generateTailFrames(sampleRate, channels, frameCount) {
+  if (frameCount <= 0) {
+    throw new PatcherError(`frame_count must be positive, got ${frameCount}`);
+  }
+  if (sampleRate <= 0) {
+    throw new PatcherError(`sample_rate must be positive, got ${sampleRate}`);
+  }
+  if (channels !== 1 && channels !== 2) {
+    throw new UnsupportedInputError(
+      `audio has ${channels} channels; supported channel counts: 1 (mono), 2 (stereo)`);
+  }
+  const frames = [silentFrameBytes(channels, ENCODER_TAG)];
+  for (let i = 1; i < frameCount; i++) frames.push(silentFrameBytes(channels, null));
+  return frames;
+}
+
+/* ====================================================================== *
+ *  patch builder (port of build.py, steps 2-8)                           *
+ * ====================================================================== */
+
+/** AAC sampling frequency index table (ISO 14496-3). */
+const SF_INDEX = {
+  96000: 0, 88200: 1, 64000: 2, 48000: 3, 44100: 4, 32000: 5, 24000: 6,
+  22050: 7, 16000: 8, 12000: 9, 11025: 10, 8000: 11, 7350: 12,
+};
+
+function ceilDiv(a, b) {
+  return Math.ceil(a / b);
+}
+
+function findTracks(tree) {
+  const moov = find(tree, 'moov');
+  if (!moov) throw new MalformedBoxError('base file has no moov box');
+  let videoTrak = null;
+  let audioTrak = null;
+  for (const trak of findAll(moov, 'trak')) {
+    const hdlr = find(trak, 'mdia', 'hdlr');
+    if (!hdlr) continue;
+    const handler = readHdlr(hdlr.payload)[1];
+    if (handler === 'vide' && !videoTrak) videoTrak = trak;
+    else if (handler === 'soun' && !audioTrak) audioTrak = trak;
+  }
+  if (!videoTrak || !audioTrak) {
+    throw new MalformedBoxError('base file must have one video and one audio track');
+  }
+  return [videoTrak, audioTrak];
+}
+
+function audioTables(audioTrak) {
+  const stbl = find(audioTrak, 'mdia', 'minf', 'stbl');
+  if (!stbl) throw new MalformedBoxError('audio track has no stbl box');
+  const boxes = {};
+  for (const t of ['stsd', 'stts', 'stsc', 'stsz', 'stco', 'co64', 'sgpd', 'sbgp']) {
+    boxes[t] = find(stbl, t);
+  }
+  for (const required of ['stsd', 'stts', 'stsc', 'stsz']) {
+    if (!boxes[required]) throw new MalformedBoxError(`audio stbl lacks ${required}`);
+  }
+  const stcoBox = boxes.stco || boxes.co64;
+  if (!stcoBox) throw new MalformedBoxError('audio stbl lacks stco/co64');
+  return { stbl, stcoBox, ...boxes };
+}
+
+/** Number of leading audio frames the edit list skips (priming). */
+function audioPriming(audioTrak) {
+  const elstBox = find(audioTrak, 'edts', 'elst');
+  if (!elstBox) return 0;
+  const [version, entries] = readElst(elstBox.payload);
+  if (version !== 0 || entries.length !== 1) {
+    throw new UnsupportedInputError(
+      `audio elst has version ${version} with ${entries.length} entries; ` +
+      'only a single v0 entry is supported');
+  }
+  const mediaTime = entries[0].mediaTime;
+  if (mediaTime === 0) return 0;
+  if (mediaTime < 0) {
+    throw new UnsupportedInputError('audio track has negative elst media_time; not supported');
+  }
+  if (mediaTime % AAC_FRAME_SAMPLES) {
+    throw new UnsupportedInputError(
+      `audio track has non-zero elst media_time ${mediaTime}, ` +
+      'which is not a multiple of 1024; not supported');
+  }
+  return mediaTime / AAC_FRAME_SAMPLES;
+}
+
+/** All frames must be 1024 samples (AAC-LC) except a shorter final frame. */
+function checkAudioFrameSize(stts) {
+  if (!stts.length) throw new MalformedBoxError('audio stts is empty');
+  for (let i = 0; i < stts.length - 1; i++) {
+    const delta = stts[i][1];
+    if (delta !== AAC_FRAME_SAMPLES) {
+      throw new UnsupportedInputError(
+        `audio frame size is ${delta} samples mid-stream; ` +
+        `only ${AAC_FRAME_SAMPLES} (AAC-LC) is supported`);
+    }
+  }
+  const lastDelta = stts[stts.length - 1][1];
+  if (lastDelta > AAC_FRAME_SAMPLES) {
+    throw new UnsupportedInputError(
+      `audio frame size is ${lastDelta} samples; ` +
+      `only AAC-LC (up to ${AAC_FRAME_SAMPLES}) is supported`);
+  }
+}
+
+/** (channels, sample_rate) from an mp4a sample entry. */
+function audioStsdInfo(entry) {
+  if (latin1Str(entry, 4, 8) !== 'mp4a') {
+    throw new UnsupportedInputError(
+      `audio sample entry type is '${latin1Str(entry, 4, 8)}'; expected mp4a`);
+  }
+  if (entry.length < 36) {
+    throw new MalformedBoxError(`mp4a sample entry is only ${entry.length} bytes`);
+  }
+  const channels = (entry[24] << 8) | entry[25];
+  const sampleRate = ((entry[32] << 8) | entry[33]) & 0xFFFF; // 16.16 fixed point, high half
+  return [channels, sampleRate];
+}
+
+/* ----------------------------------------------------------- esds / PCE */
+
+/** AudioSpecificConfig header: AOT 2 (AAC-LC), given rate, channelConfiguration 0. */
+function ascHeaderBytes(sampleRate) {
+  if (!(sampleRate in SF_INDEX)) {
+    throw new UnsupportedInputError(
+      `sample rate ${sampleRate} has no AAC sampling frequency index`);
+  }
+  const w = new BitWriter();
+  w.write(2, 5);              // audioObjectType: AAC LC
+  w.write(SF_INDEX[sampleRate], 4);
+  w.write(0, 4);              // channelConfiguration 0: PCE follows
+  return w.toBytes();
+}
+
+/**
+ * Program config element for a stereo pair (or mono) in the *side* position.
+ * Byte layout fitted to the reference ASC '11 80 04 c0 40 00 20 00': the 3
+ * zero bits after the count fields and the byte alignment reproduce the
+ * reference exactly. Unverified for configurations other than 48 kHz stereo.
+ */
+function pcePayloadBytes(channels, sampleRate) {
+  if (channels !== 1 && channels !== 2) {
+    throw new UnsupportedInputError(
+      `PCE sample description supports 1 or 2 channels, got ${channels}`);
+  }
+  if (!(sampleRate in SF_INDEX)) {
+    throw new UnsupportedInputError(
+      `sample rate ${sampleRate} has no AAC sampling frequency index`);
+  }
+  const w = new BitWriter();
+  w.write(0, 4);                          // element_instance_tag
+  w.write(1, 2);                          // object_type: AAC LC
+  w.write(SF_INDEX[sampleRate], 4);       // sampling_frequency_index
+  w.write(0, 4);                          // num_front_channel_elements
+  w.write(1, 4);                          // num_side_channel_elements
+  w.write(0, 4);                          // num_back_channel_elements
+  w.write(0, 2);                          // num_lfe_channel_elements
+  w.write(0, 3);                          // num_assoc_data_elements
+  w.write(0, 4);                          // num_valid_cc_elements
+  w.write(0, 3);                          // padding observed in the reference bytes
+  w.write(channels === 2 ? 1 : 0, 1);     // element type: CPE for stereo, SCE for mono
+  w.write(0, 4);                          // element instance tag
+  w.write(0, 8);                          // comment_field_bytes
+  return w.toBytes();
+}
+
+/** Extract the fields needed to rebuild the esds of an mp4a sample entry. */
+function parseEsds(entry) {
+  const i = indexOfBytes(entry, asciiBytes('esds'));
+  if (i < 4) throw new UnsupportedInputError('audio sample entry has no esds box');
+  let o = i + 8; // past box size + type + version/flags
+
+  function readDesc(offset) {
+    const tag = entry[offset];
+    offset += 1;
+    let length = 0;
+    for (;;) {
+      const b = entry[offset];
+      offset += 1;
+      length = (length << 7) | (b & 0x7F);
+      if (!(b & 0x80)) break;
+    }
+    return [tag, length, offset];
+  }
+
+  let tag;
+  [tag, , o] = readDesc(o); // ES_Descriptor
+  if (tag !== 3) {
+    throw new MalformedBoxError(`esds: expected ES_Descriptor tag 3, got ${tag}`);
+  }
+  const esId = (entry[o] << 8) | entry[o + 1];
+  const streamPriority = entry[o + 2];
+  o += 3;
+  [tag, , o] = readDesc(o); // DecoderConfigDescriptor
+  if (tag !== 4) {
+    throw new MalformedBoxError(`esds: expected DecoderConfigDescriptor tag 4, got ${tag}`);
+  }
+  const oti = entry[o];
+  const streamType = entry[o + 1];
+  const bufferDb = (entry[o + 2] << 16) | (entry[o + 3] << 8) | entry[o + 4];
+  const maxBitrate = u32At(entry, o + 5);
+  const avgBitrate = u32At(entry, o + 9);
+  o += 13;
+  let dsiLen;
+  [tag, dsiLen, o] = readDesc(o); // DecoderSpecificInfo
+  if (tag !== 5) {
+    throw new MalformedBoxError(`esds: expected DecoderSpecificInfo tag 5, got ${tag}`);
+  }
+  const asc = entry.slice(o, o + dsiLen);
+  o += dsiLen;
+  let slLen;
+  [tag, slLen, o] = readDesc(o); // SLConfigDescriptor
+  if (tag !== 6) {
+    throw new MalformedBoxError(`esds: expected SLConfigDescriptor tag 6, got ${tag}`);
+  }
+  const sl = entry.slice(o, o + slLen);
+  o += slLen;
+  if (o !== entry.length) {
+    throw new MalformedBoxError(`${entry.length - o} trailing bytes in esds`);
+  }
+  return {
+    esId, streamPriority, oti, streamType, bufferDb, maxBitrate, avgBitrate, asc, sl,
+  };
+}
+
+function u32At(u8, off) {
+  return ((u8[off] << 24) | (u8[off + 1] << 16) | (u8[off + 2] << 8) | u8[off + 3]) >>> 0;
+}
+
+/** Descriptor with the 4-byte extended length form ffmpeg writes. */
+function desc(tag, payload) {
+  const n = payload.length;
+  if (n > 0x7F) {
+    throw new MalformedBoxError(
+      `descriptor ${tag} payload of ${n} bytes too large for the 4-byte length form`);
+  }
+  const out = new Uint8Array(5 + n);
+  out[0] = tag; out[1] = 0x80; out[2] = 0x80; out[3] = 0x80; out[4] = n;
+  out.set(payload, 5);
+  return out;
+}
+
+function buildEsds(info, asc) {
+  const dsi = desc(5, asc);
+  const dcdPayload = concatBytes([
+    Uint8Array.of(info.oti, info.streamType),
+    Uint8Array.of((info.bufferDb >> 16) & 0xFF, (info.bufferDb >> 8) & 0xFF, info.bufferDb & 0xFF),
+    u32be(info.maxBitrate),
+    u32be(info.avgBitrate),
+    dsi,
+  ]);
+  const dcd = desc(4, dcdPayload);
+  const sl = desc(6, info.sl);
+  const esPayload = concatBytes([
+    Uint8Array.of((info.esId >> 8) & 0xFF, info.esId & 0xFF, info.streamPriority),
+    dcd, sl,
+  ]);
+  const es = desc(3, esPayload);
+  return concatBytes([Uint8Array.of(0, 0, 0, 0), es]); // version/flags + descriptors
+}
+
+function u32be(value) {
+  assertU32(value, 'u32 value');
+  return Uint8Array.of((value >>> 24) & 0xFF, (value >>> 16) & 0xFF, (value >>> 8) & 0xFF, value & 0xFF);
+}
+
+/** (first 36 bytes of an mp4a entry, its child boxes as [type, raw bytes]). */
+function splitStsdChildren(entry) {
+  const children = [];
+  let o = 36;
+  while (o + 8 <= entry.length) {
+    const size = u32At(entry, o);
+    if (size < 8 || o + size > entry.length) {
+      throw new MalformedBoxError(`bad child box in mp4a entry at offset ${o}`);
+    }
+    children.push([latin1Str(entry, o + 4, o + 8), entry.slice(o, o + size)]);
+    o += size;
+  }
+  if (o !== entry.length) {
+    throw new MalformedBoxError(`${entry.length - o} trailing bytes in mp4a entry`);
+  }
+  return [entry.slice(0, 36), children];
+}
+
+/** Second audio sample description: entry 1 with the esds rewritten to the PCE-style ASC. */
+function buildPceEntry(entry1, sampleRate, channels) {
+  const [body, children] = splitStsdChildren(entry1);
+  let replaced = false;
+  const newChildren = [];
+  for (const [boxType, raw] of children) {
+    if (boxType === 'esds') {
+      const info = parseEsds(raw);
+      const asc = concatBytes([ascHeaderBytes(sampleRate), pcePayloadBytes(channels, sampleRate)]);
+      const payload = buildEsds(info, asc);
+      const box = concatBytes([u32be(8 + payload.length), asciiBytes('esds'), payload]);
+      newChildren.push(box);
+      replaced = true;
+    } else {
+      newChildren.push(raw);
+    }
+  }
+  if (!replaced) {
+    throw new UnsupportedInputError('audio sample entry has no esds box; cannot build PCE entry');
+  }
+  const out = concatBytes([body, ...newChildren]);
+  return concatBytes([u32be(out.length), out.subarray(4)]);
+}
+
+/* --------------------------------------------------------- audio tables */
+
+/** (samples_per_chunk, offset) for every chunk. */
+function chunkMap(stsc, offsets) {
+  const result = [];
+  offsets.forEach((offset, i) => {
+    const chunkIndex = i + 1;
+    let perChunk = 0;
+    for (const [first, count] of stsc) {
+      if (first <= chunkIndex) perChunk = count;
+    }
+    if (perChunk <= 0) {
+      throw new MalformedBoxError(`chunk ${chunkIndex} maps to ${perChunk} samples per chunk`);
+    }
+    result.push([perChunk, offset]);
+  });
+  return result;
+}
+
+/**
+ * stsc rows for a chunk list; sample descriptions switch to 2 for the last
+ * `pceSamples` samples.
+ */
+function stscEntries(chunks, total, pceSamples) {
+  const entries = [];
+  let firstSample = 0;
+  chunks.forEach(([take], i) => {
+    const lastSample = firstSample + take - 1;
+    const descIndex = pceSamples > 0 && lastSample >= total - pceSamples ? 2 : 1;
+    const last = entries[entries.length - 1];
+    if (!(last && last[1] === take && last[2] === descIndex)) {
+      entries.push([i + 1, take, descIndex]);
+    }
+    firstSample += take;
+  });
+  if (firstSample !== total) {
+    throw new MalformedBoxError(`chunks map ${firstSample} samples, expected ${total}`);
+  }
+  return entries;
+}
+
+/** Rewrite stsc rows with description index 1 everywhere (duplicated track). */
+function forceSingleDescription(rows) {
+  const out = [];
+  for (const [chunkNo, count] of rows) {
+    const last = out[out.length - 1];
+    if (!(last && last[1] === count && last[2] === 1)) {
+      out.push([chunkNo, count, 1]);
+    }
+  }
+  return out;
+}
+
+/** sgpd/sbgp roll grouping; sbgp's sample_count must match the track's samples. */
+function ensureRollGroups(stbl, sampleCount) {
+  const sgpdPayload = concatBytes([
+    Uint8Array.of(0x01, 0x00, 0x00, 0x00), // version 1, flags 0
+    asciiBytes('roll'),
+    u32be(2),                              // default_length
+    u32be(1),                              // entry_count
+    Uint8Array.of(0xFF, 0xFF),             // roll_distance = -1
+  ]);
+  const sbgpPayload = concatBytes([
+    Uint8Array.of(0x00, 0x00, 0x00, 0x00), // version 0, flags 0
+    asciiBytes('roll'),
+    u32be(1),                              // entry_count
+    u32be(sampleCount),                    // sample_count
+    u32be(1),                              // group_description_index
+  ]);
+  const sgpdBox = find(stbl, 'sgpd');
+  if (!sgpdBox) stbl.children.push(makeBox('sgpd', sgpdPayload));
+  else sgpdBox.payload = sgpdPayload;
+  const sbgpBox = find(stbl, 'sbgp');
+  if (!sbgpBox) stbl.children.push(makeBox('sbgp', sbgpPayload));
+  else sbgpBox.payload = sbgpPayload;
+}
+
+/** Rewrite the avgBitrate in an mp4a entry's esds (and its btrt). */
+function setAvgBitrate(entry, avgBitrate) {
+  const [body, children] = splitStsdChildren(entry);
+  const outChildren = [];
+  for (const [boxType, raw] of children) {
+    if (boxType === 'esds') {
+      const info = parseEsds(raw);
+      info.avgBitrate = avgBitrate;
+      const payload = buildEsds(info, info.asc);
+      outChildren.push(concatBytes([u32be(8 + payload.length), asciiBytes('esds'), payload]));
+    } else if (boxType === 'btrt') {
+      // size, 'btrt', bufferSizeDB, maxBitrate, avgBitrate
+      const payload = concatBytes([raw.slice(8, 16), u32be(avgBitrate)]);
+      outChildren.push(concatBytes([u32be(8 + payload.length), asciiBytes('btrt'), payload]));
+    } else {
+      outChildren.push(raw);
+    }
+  }
+  const out = concatBytes([body, ...outChildren]);
+  return concatBytes([u32be(out.length), out.subarray(4)]);
+}
+
+/** stts entries for the kept samples plus tail frames, with runs merged. */
+function sttsRuns(stts, keptCount, tailFrames) {
+  const runs = [];
+  let remaining = keptCount;
+  for (const [count, delta] of stts) {
+    const take = Math.min(count, remaining);
+    if (take > 0) {
+      const last = runs[runs.length - 1];
+      if (last && last[1] === delta) last[0] += take;
+      else runs.push([take, delta]);
+    }
+    remaining -= take;
+    if (remaining === 0) break;
+  }
+  if (remaining > 0) {
+    throw new MalformedBoxError(
+      `audio stts covers fewer samples than stsz (${remaining} missing)`);
+  }
+  if (tailFrames) {
+    const last = runs[runs.length - 1];
+    if (last && last[1] === AAC_FRAME_SAMPLES) last[0] += tailFrames;
+    else runs.push([tailFrames, AAC_FRAME_SAMPLES]);
+  }
+  return runs;
+}
+
+/** Rewrite the audio sample tables after trim + tail. Returns sample count. */
+function rebuildAudioTables(
+  audioTrak, tables, keptSizes, tailSizes, tailOffsets, pceSamples,
+  movieTimescale, primingFrames, baseStts,
+) {
+  const total = keptSizes.length + tailSizes.length;
+  const sizes = keptSizes.concat(tailSizes);
+
+  // kept chunks keep their base offsets; tail samples get one chunk each
+  const stsc = readStsc(tables.stsc.payload);
+  const offsets = readStco(tables.stcoBox);
+  const chunkList = chunkMap(stsc, offsets);
+  const keptChunks = [];
+  let sampleIndex = 0;
+  for (const [perChunk, offset] of chunkList) {
+    if (sampleIndex >= keptSizes.length) break;
+    const take = Math.min(perChunk, keptSizes.length - sampleIndex);
+    keptChunks.push([take, offset]);
+    sampleIndex += take;
+  }
+  if (sampleIndex !== keptSizes.length) {
+    throw new MalformedBoxError('audio chunks do not cover the kept samples');
+  }
+
+  const chunks = keptChunks.concat(tailOffsets.map(off => [1, off]));
+  const runs = sttsRuns(baseStts, keptSizes.length, tailSizes.length);
+  tables.stts.payload = writeStts(runs);
+  tables.stsz.payload = writeStsz({ defaultSize: 0, sampleCount: total, sizes });
+  tables.stcoBox.payload = writeStcoPayload(
+    chunks.map(c => c[1]), tables.stcoBox.type === 'co64');
+  tables.stsc.payload = writeStsc(stscEntries(chunks, total, pceSamples));
+
+  const mdhdBox = find(audioTrak, 'mdia', 'mdhd');
+  const mdhd = readMdhd(mdhdBox.payload);
+  mdhd.duration = runs.reduce((acc, [count, delta]) => acc + count * delta, 0);
+  mdhd.language = packLanguage('und');
+  mdhd.creationTime = 0;
+  mdhd.modificationTime = 0;
+  mdhdBox.payload = writeMdhd(mdhd);
+
+  // playback duration: stored span minus the skipped priming
+  const playable = mdhd.duration - primingFrames * AAC_FRAME_SAMPLES;
+  const segDuration = ceilDiv(playable * movieTimescale, mdhd.timescale);
+  const elstBox = find(audioTrak, 'edts', 'elst');
+  if (elstBox) {
+    elstBox.payload = writeElst(0, [{
+      segmentDuration: segDuration,
+      mediaTime: primingFrames * AAC_FRAME_SAMPLES,
+      mediaRateInteger: 1,
+      mediaRateFraction: 0,
+    }]);
+  }
+  const tkhdBox = find(audioTrak, 'tkhd');
+  const tkhd = readTkhd(tkhdBox.payload);
+  tkhd.duration = segDuration;
+  tkhd.flags = 3;
+  tkhd.alternateGroup = 1;
+  tkhd.volume = 0x0100;
+  tkhdBox.payload = writeTkhd(tkhd);
+
+  const hdlrBox = find(audioTrak, 'mdia', 'hdlr');
+  const [pre, handler, reserved] = readHdlr(hdlrBox.payload);
+  hdlrBox.payload = writeHdlr(pre, handler, asciiBytes('SoundHandler\0'), reserved);
+
+  // avgBitrate = total audio bytes * 8 / duration, rounded; maxBitrate stays
+  // as the stage-1 remux computed it.
+  const stsdBox = tables.stsd;
+  const [vflags, entries] = readStsd(stsdBox.payload);
+  const sumSizes = sizes.reduce((a, b) => a + b, 0);
+  const avgBitrate = Math.floor(
+    (sumSizes * 8 * mdhd.timescale + Math.floor(mdhd.duration / 2)) / mdhd.duration);
+  stsdBox.payload = writeStsd(vflags, [setAvgBitrate(entries[0], avgBitrate)]);
+
+  ensureRollGroups(tables.stbl, total);
+  return total;
+}
+
+function buildStsd(audioTrak, tables, pceSamples) {
+  const stsdBox = tables.stsd;
+  const [vflags, entries] = readStsd(stsdBox.payload);
+  if (!entries.length) throw new MalformedBoxError('audio stsd has no sample entries');
+  let newEntries;
+  if (pceSamples > 0) {
+    const [channels, sampleRate] = audioStsdInfo(entries[0]);
+    newEntries = [entries[0], buildPceEntry(entries[0], sampleRate, channels)];
+  } else {
+    newEntries = [entries[0]];
+  }
+  stsdBox.payload = writeStsd(vflags, newEntries);
+}
+
+/* ---------------------------------------------------------- mdat surgery */
+
+function mdatPayloadStart(tree, mdat) {
+  const index = tree.indexOf(mdat);
+  return sumSizes(tree, 0, index) + (mdat.large ? 16 : 8);
+}
+
+function videoLocations(videoTrak) {
+  const stbl = find(videoTrak, 'mdia', 'minf', 'stbl');
+  if (!stbl) throw new MalformedBoxError('video track has no stbl box');
+  const stszBox = find(stbl, 'stsz');
+  if (!stszBox) throw new MalformedBoxError('video track lacks stsz');
+  const stscBox = find(stbl, 'stsc');
+  if (!stscBox) throw new MalformedBoxError('video track lacks stsc');
+  const stcoBox = find(stbl, 'stco') || find(stbl, 'co64');
+  if (!stcoBox) throw new MalformedBoxError('video track lacks stco/co64');
+  const sizes = sampleSizeList(readStsz(stszBox.payload));
+  const stsc = readStsc(stscBox.payload);
+  const offsets = readStco(stcoBox);
+  return sampleLocations(sizes, stsc, offsets);
+}
+
+/**
+ * Fallback layout for a non-suffix trim: every sample gets its own chunk;
+ * video bytes first, then kept audio, then the tail. Video stco/stsc are
+ * rebuilt too (interleave pattern may differ from the base).
+ * Returns [mdat payload including kept bytes, tail chunk offsets in old space].
+ */
+function relayoutFull(videoTrak, tables, keptSizes, tailSizes, mdatPayloadStart, mdatPayload) {
+  const videoLocs = videoLocations(videoTrak)
+    .map(([o, s]) => [o - mdatPayloadStart, s]);
+  const audioStsc = readStsc(tables.stsc.payload);
+  const audioOffsets = readStco(tables.stcoBox);
+  const audioSizesAll = sampleSizeList(readStsz(tables.stsz.payload));
+  const audioLocs = sampleLocations(audioSizesAll, audioStsc, audioOffsets)
+    .map(([o, s]) => [o - mdatPayloadStart, s])
+    .slice(0, keptSizes.length);
+
+  const videoParts = videoLocs.map(([o, s]) => mdatPayload.subarray(o, o + s));
+  const audioParts = audioLocs.map(([o, s]) => mdatPayload.subarray(o, o + s));
+  // tail bytes come from the caller
+
+  const videoStco = [];
+  let position = mdatPayloadStart;
+  for (const [, s] of videoLocs) {
+    videoStco.push(position);
+    position += s;
+  }
+
+  let videoBytesLen = 0;
+  for (const p of videoParts) videoBytesLen += p.length;
+
+  const audioStco = [];
+  position = mdatPayloadStart + videoBytesLen;
+  for (const s of keptSizes) {
+    audioStco.push(position);
+    position += s;
+  }
+  const tailOffsets = [];
+  for (const s of tailSizes) {
+    tailOffsets.push(position);
+    position += s;
+  }
+
+  // rebuild video chunk tables: one sample per chunk
+  const videoStbl = find(videoTrak, 'mdia', 'minf', 'stbl');
+  find(videoStbl, 'stsc').payload = writeStsc([[1, 1, 1]]);
+  const videoStcoBox = find(videoStbl, 'stco') || find(videoStbl, 'co64');
+  const videoWide = videoStco.some(o => o > U32_MAX);
+  videoStcoBox.type = videoWide ? 'co64' : 'stco';
+  videoStcoBox.payload = writeStcoPayload(videoStco, videoWide);
+
+  // audio: one chunk per sample
+  tables.stsc.payload = writeStsc([[1, 1, 1]]);
+  tables.stcoBox.payload = writeStcoPayload(
+    audioStco.concat(tailOffsets), tables.stcoBox.type === 'co64');
+
+  return [concatBytes([...videoParts, ...audioParts]), tailOffsets];
+}
+
+/* -------------------------------------------------------------- metadata */
+
+function dataBox(text) {
+  const payload = concatBytes([
+    Uint8Array.of(0x00, 0x00, 0x00, 0x01), // type: UTF-8 text
+    Uint8Array.of(0x00, 0x00, 0x00, 0x00), // locale
+    utf8Bytes(text),
+  ]);
+  return makeBox('data', payload);
+}
+
+function newMetadataHandler() {
+  // reserved field: 'appl' followed by 8 zero bytes (as ffmpeg writes it)
+  const reserved = concatBytes([asciiBytes('appl'), new Uint8Array(8)]);
+  return makeBox('hdlr', writeHdlr(0, 'mdir', Uint8Array.of(0), reserved));
+}
+
+function newMetaBox() {
+  const meta = new Box('meta');
+  meta.children = [newMetadataHandler(), (() => {
+    const ilst = new Box('ilst');
+    ilst.children = [];
+    ilst.isContainer = true;
+    return ilst;
+  })()];
+  meta.isContainer = true;
+  meta.metaPrefix = Uint8Array.of(0, 0, 0, 0);
+  return meta;
+}
+
+/** Ensure moov/udta/meta/ilst exists with ©too and (if given) ©ART. */
+function updateMetadataBlock(moov, tag) {
+  let udta = find(moov, 'udta');
+  if (!udta || !udta.isContainer) {
+    udta = new Box('udta');
+    udta.children = [newMetaBox()];
+    udta.isContainer = true;
+    moov.children.push(udta);
+  }
+  let meta = find(udta, 'meta');
+  if (!meta || !meta.isContainer) {
+    meta = newMetaBox();
+    udta.children.push(meta);
+  }
+  let ilst = find(meta, 'ilst');
+  if (!ilst || !ilst.isContainer) {
+    ilst = new Box('ilst');
+    ilst.children = [];
+    ilst.isContainer = true;
+    meta.children.push(ilst);
+  }
+  if (!ilst.children.some(c => c.type === '©too')) {
+    const too = new Box('©too');
+    too.children = [dataBox(ENCODER_TAG)];
+    too.isContainer = true;
+    ilst.children.push(too);
+  }
+  if (tag) {
+    const art = ilst.children.find(c => c.type === '©ART');
+    if (art) art.children = [dataBox(tag)];
+    else {
+      const newArt = new Box('©ART');
+      newArt.children = [dataBox(tag)];
+      newArt.isContainer = true;
+      ilst.children.push(newArt);
+    }
+  }
+}
+
+/* -------------------------------------------------------------- main entry */
+
+/**
+ * Apply the enabled transformations to the base tree. Returns a summary dict
+ * for the telemetry panel.
+ */
+function buildTree(tree, params) {
+  const [videoTrak, audioTrak] = findTracks(tree);
+  const tables = audioTables(audioTrak);
+  const primingFrames = audioPriming(audioTrak);
+  const baseStts = readStts(tables.stts.payload);
+  checkAudioFrameSize(baseStts);
+
+  const moov = find(tree, 'moov');
+  const mvhdBox = find(moov, 'mvhd');
+  const mvhd = readMvhd(mvhdBox.payload);
+  if (mvhd.timescale !== 1000) {
+    throw new PatcherError(`base movie timescale is ${mvhd.timescale}; expected 1000`);
+  }
+  const oldMoovSize = boxSize(moov);
+
+  const videoMdhd = readMdhd(find(videoTrak, 'mdia', 'mdhd').payload);
+  const videoDurationS = videoMdhd.duration / videoMdhd.timescale;
+
+  const audioStsc = readStsc(tables.stsc.payload);
+  const audioOffsets = readStco(tables.stcoBox);
+  const audioSizesAll = sampleSizeList(readStsz(tables.stsz.payload));
+  const nAudio = audioSizesAll.length;
+
+  const summary = {
+    videoDurationS,
+    tailFrames: params.tailFrames,
+    pceSamples: params.pceSamples,
+    duplicateAudio: params.duplicateAudio,
+    tag: params.tag || '',
+    droppedSamples: 0,
+    primingFrames: 0,
+    relayout: false,
+  };
+
+  const mdat = tree.find(b => b.type === 'mdat');
+  if (!mdat) throw new MalformedBoxError('base file has no mdat box');
+  const payloadStart = mdatPayloadStart(tree, mdat);
+  const mdatPayload = mdat.payload;
+
+  let keptSizes = audioSizesAll;
+  let tailSizes = [];
+  let tailOffsets = [];
+  let total;
+
+  if (params.tailFrames > 0) {
+    const [, entries] = readStsd(tables.stsd.payload);
+    if (!entries.length) throw new MalformedBoxError('audio stsd has no sample entries');
+    const [channels, sampleRate] = audioStsdInfo(entries[0]);
+    const tailFramesBytes = generateTailFrames(sampleRate, channels, params.tailFrames);
+    tailSizes = tailFramesBytes.map(f => f.length);
+
+    // keep = ceil(video_duration * sample_rate / 1024), exact integer math;
+    // the priming frames stay in the file (elst media_time skips them)
+    const keep = ceilDiv(
+      videoMdhd.duration * sampleRate,
+      videoMdhd.timescale * AAC_FRAME_SAMPLES);
+    const storedKeep = Math.min(primingFrames + keep, nAudio);
+    const dropped = nAudio - storedKeep;
+    summary.keptSamples = storedKeep;
+    summary.droppedSamples = dropped;
+    summary.primingFrames = primingFrames;
+    keptSizes = audioSizesAll.slice(0, storedKeep);
+
+    let body = mdatPayload;
+    if (dropped) {
+      const locs = sampleLocations(audioSizesAll, audioStsc, audioOffsets);
+      const keptEnd = locs[storedKeep - 1][0] + locs[storedKeep - 1][1];
+      let position = keptEnd;
+      let contiguous = true;
+      for (let i = storedKeep; i < locs.length; i++) {
+        const [offset, size] = locs[i];
+        if (offset !== position) { contiguous = false; break; }
+        position += size;
+      }
+      contiguous = contiguous && position === payloadStart + mdatPayload.length;
+      if (contiguous) {
+        body = mdatPayload.subarray(0, keptEnd - payloadStart);
+      } else {
+        summary.relayout = true;
+        [body, tailOffsets] = relayoutFull(
+          videoTrak, tables, keptSizes, tailSizes, payloadStart, mdatPayload);
+      }
+    }
+
+    if (!summary.relayout) {
+      let position = payloadStart + body.length;
+      for (const size of tailSizes) {
+        tailOffsets.push(position);
+        position += size;
+      }
+    }
+    mdat.payload = concatBytes([body, ...tailFramesBytes]);
+
+    total = rebuildAudioTables(
+      audioTrak, tables, keptSizes, tailSizes, tailOffsets,
+      params.pceSamples, mvhd.timescale, primingFrames, baseStts);
+  } else {
+    total = nAudio;
+    summary.keptSamples = total;
+    ensureRollGroups(tables.stbl, total);
+    if (params.pceSamples > 0) {
+      const chunkList = chunkMap(audioStsc, audioOffsets);
+      tables.stsc.payload = writeStsc(stscEntries(chunkList, nAudio, params.pceSamples));
+    }
+  }
+
+  buildStsd(audioTrak, tables, params.pceSamples);
+
+  if (params.duplicateAudio) {
+    const trak3 = structuredClone(audioTrak);
+    const traks = findAll(moov, 'trak');
+    const trackIds = traks.map(t => readTkhd(find(t, 'tkhd').payload).trackId);
+    const nextTrackId = Math.max(...trackIds) + 1;
+    const tkhd3Box = find(trak3, 'tkhd');
+    const tkhd3 = readTkhd(tkhd3Box.payload);
+    tkhd3.trackId = nextTrackId;
+    tkhd3Box.payload = writeTkhd(tkhd3);
+    const stbl3 = find(trak3, 'mdia', 'minf', 'stbl');
+    const stsd3Box = find(stbl3, 'stsd');
+    const [vflags, entries3] = readStsd(stsd3Box.payload);
+    stsd3Box.payload = writeStsd(vflags, entries3.slice(0, 1));
+    // trak3 shares trak2's chunk layout (stco/stsz/stts), so its stsc must
+    // mirror the same chunk structure with a single description
+    const stsc3Box = find(stbl3, 'stsc');
+    const rows3 = readStsc(stsc3Box.payload);
+    stsc3Box.payload = writeStsc(forceSingleDescription(rows3));
+    const allTraks = findAll(moov, 'trak');
+    moov.children.splice(moov.children.indexOf(allTraks[allTraks.length - 1]) + 1, 0, trak3);
+  }
+
+  summary.audioSamples = total;
+  const audioMdhd = readMdhd(find(audioTrak, 'mdia', 'mdhd').payload);
+  if (params.tailFrames > 0) {
+    // playable audio excludes the priming frames skipped by the elst
+    summary.audioDurationS =
+      (audioMdhd.duration - primingFrames * AAC_FRAME_SAMPLES) / audioMdhd.timescale;
+  } else {
+    summary.audioDurationS = audioMdhd.duration / audioMdhd.timescale;
+  }
+
+  if (params.tailFrames > 0 || params.duplicateAudio || params.tag) {
+    updateMetadataBlock(moov, params.tag);
+  }
+
+  const finalTraks = findAll(moov, 'trak');
+  const durations = finalTraks.map(t => readTkhd(find(t, 'tkhd').payload).duration);
+  mvhd.duration = Math.max(...durations);
+  mvhd.nextTrackId = Math.max(
+    ...finalTraks.map(t => readTkhd(find(t, 'tkhd').payload).trackId)) + 1;
+  mvhdBox.payload = writeMvhd(mvhd);
+
+  summary.mvhdDuration = mvhd.duration;
+  summary.avDifferenceS = summary.audioDurationS - summary.videoDurationS;
+
+  // two-pass: moov is fully built, so its size is final; every chunk offset
+  // (video and audio, kept and tail) is then shifted by the same delta.
+  const delta = boxSize(moov) - oldMoovSize;
+  summary.moovDelta = delta;
+  if (delta) shiftChunkOffsets(tree, delta);
+
+  return summary;
+}
+
+/* ====================================================================== *
+ *  pipeline                                                              *
+ * ====================================================================== */
+
+// Frames stop in a background tab; the timer keeps a batch moving there.
+const yieldFrame = () => new Promise(resolve => {
+  requestAnimationFrame(() => resolve());
+  setTimeout(resolve, 100);
+});
+
+async function patchFile(file, params, hooks) {
+  const log = hooks.log;
+  log(`read ${file.name} (${formatBytes(file.size)})`);
+  const buffer = await file.arrayBuffer();
+  const data = new Uint8Array(buffer);
+  hooks.progress(12);
+  await yieldFrame();
+
+  log('parse box tree (32-bit + 64-bit sizes, meta prefix)');
+  const tree = parseFileBytes(data);
+  log(`top-level boxes: ${tree.map(b => b.type).join(' · ')}`);
+  hooks.progress(28);
+  await yieldFrame();
+
+  log('stage 1: validate, faststart normalize, timescale → 1000');
+  const tracks = stage1Normalize(tree);
+  log('stage 1 ok: 1 × vide (avc1), 1 × soun (mp4a), moov precedes mdat');
+  hooks.trackReport(describeTracks(tracks.videoTrak, tracks.audioTrak));
+  hooks.progress(45);
+  await yieldFrame();
+
+  log(`stage 2-8: tail=${params.tailFrames} pce=${params.pceSamples} dup=${params.duplicateAudio ? 'on' : 'off'}${params.tag ? ` tag='${params.tag}'` : ''}`);
+  const summary = buildTree(tree, params);
+  log(summary.relayout
+    ? 'mdat surgery: full relayout (1 sample per chunk)'
+    : 'mdat surgery: in-place (contiguous suffix trim)');
+  hooks.progress(72);
+  await yieldFrame();
+
+  log('serialize tree (byte-exact large/zero-size/meta round trip)');
+  const output = serialize(tree);
+  hooks.progress(92);
+  await yieldFrame();
+
+  summary.outputSize = output.length;
+  log(`done: ${formatInt(summary.audioSamples)} audio samples, moov shift ${signedFormat(summary.moovDelta)} B`);
+  return { output, summary };
+}
+
+function describeTracks(videoTrak, audioTrak) {
+  const rows = [];
+  const trackId = trak => {
+    const tkhd = find(trak, 'tkhd');
+    return tkhd ? readTkhd(tkhd.payload).trackId : '?';
+  };
+  const vm = find(videoTrak, 'mdia', 'mdhd');
+  if (vm) {
+    const md = readMdhd(vm.payload);
+    rows.push(['video', `track ${trackId(videoTrak)} · ${(md.duration / md.timescale).toFixed(3)} s`]);
+  }
+  const am = find(audioTrak, 'mdia', 'mdhd');
+  if (am) {
+    const md = readMdhd(am.payload);
+    const sttsBox = find(audioTrak, 'mdia', 'minf', 'stbl', 'stts');
+    let frames = 0;
+    if (sttsBox) {
+      try {
+        frames = readStts(sttsBox.payload).reduce((a, [c]) => a + c, 0);
+      } catch (err) { /* leave count at 0 */ }
+    }
+    rows.push(['audio', `track ${trackId(audioTrak)} · ${frames} frames · ${(md.duration / md.timescale).toFixed(3)} s`]);
+  }
+  return rows;
+}
+
+/* ====================================================================== *
+ *  UI wiring                                                             *
+ * ====================================================================== */
+
+const $ = id => document.getElementById(id);
+
+const UI = {
+  dropzone: $('dropzone'),
+  fileInput: $('fileInput'),
+  fileList: $('fileList'),
+  filesNote: $('filesNote'),
+  clearBtn: $('clearBtn'),
+  tailFrames: $('tailFrames'),
+  pceSamples: $('pceSamples'),
+  artTag: $('artTag'),
+  duplicateAudio: $('duplicateAudio'),
+  runBtn: $('runBtn'),
+  progress: $('progress'),
+  progressFill: $('progressFill'),
+  status: $('status'),
+  statusMsg: $('statusMsg'),
+  telemetryEmpty: $('telemetryEmpty'),
+  telemetry: $('telemetry'),
+  teleStamp: $('teleStamp'),
+  tSamples: $('tSamples'),
+  tDropped: $('tDropped'),
+  tDelta: $('tDelta'),
+  tShift: $('tShift'),
+  tRelayout: $('tRelayout'),
+  tSize: $('tSize'),
+  rVideo: $('rVideo'),
+  rAudio: $('rAudio'),
+  rMvhd: $('rMvhd'),
+  rPriming: $('rPriming'),
+  rKept: $('rKept'),
+  srcVideo: $('srcVideo'),
+  srcAudio: $('srcAudio'),
+  downloadRow: $('downloadRow'),
+  downloadName: $('downloadName'),
+  redownloadBtn: $('redownloadBtn'),
+  saveAllBtn: $('saveAllBtn'),
+  log: $('log'),
+  logNote: $('logNote'),
+};
+
+// One entry per file: { file, state, row, sub, error, open, remove, result }.
+// state is waiting, running, done or failed; result holds the summary and saved blob URL.
+let queue = [];
+let shown = null;
+let userPicked = false;
+let running = false;
+
+/* ------------------------------------------------------------- log/status */
+
+function logLine(message, cls = '') {
+  const empty = UI.log.querySelector('.log-empty');
+  if (empty) empty.remove();
+  const time = new Date().toTimeString().slice(0, 8);
+  const line = document.createElement('div');
+  line.className = `line ${cls}`.trim();
+  const ts = document.createElement('span');
+  ts.className = 'ts';
+  ts.textContent = time;
+  const m = document.createElement('span');
+  m.className = 'm';
+  m.textContent = message;
+  line.append(ts, m);
+  UI.log.appendChild(line);
+  UI.log.scrollTop = UI.log.scrollHeight;
+  while (UI.log.children.length > 200) UI.log.firstChild.remove();
+}
+
+function setStatus(kind, message) {
+  UI.status.className = `status active ${kind}`;
+  UI.statusMsg.textContent = message;
+}
+
+function clearStatus() {
+  UI.status.className = 'status';
+  UI.statusMsg.textContent = '';
+}
+
+function setProgress(pct) {
+  if (pct === null) {
+    UI.progress.classList.remove('active');
+    UI.progressFill.style.width = '0%';
+    return;
+  }
+  UI.progress.classList.add('active');
+  UI.progressFill.style.width = `${pct}%`;
+}
+
+/* ------------------------------------------------------------- file queue */
+
+const plural = (n, word) => `${formatInt(n)} ${word}${n === 1 ? '' : 's'}`;
+const inState = state => queue.filter(item => item.state === state);
+
+function setItemState(item, state, detail) {
+  item.state = state;
+  item.row.className = `file-row ${state}${item === shown ? ' shown' : ''}`;
+  item.sub.textContent = `${formatBytes(item.file.size)}, ${detail || state}`;
+  item.open.disabled = state !== 'done';
+  item.remove.disabled = state === 'running';
+  if (state !== 'failed') item.error.textContent = '';
+  syncQueue();
+}
+
+function syncQueue() {
+  const waiting = inState('waiting').length;
+  const count = waiting || queue.length;
+  UI.clearBtn.hidden = queue.length < 2 || running;
+  UI.filesNote.textContent = queue.length > 1 ? plural(queue.length, 'file') : 'never uploaded';
+  UI.saveAllBtn.hidden = inState('done').length < 2;
+  UI.runBtn.disabled = running || !queue.length;
+  if (running) UI.runBtn.textContent = 'Patching…';
+  else if (!waiting && queue.length) UI.runBtn.textContent = count > 1 ? `Patch all ${count} again` : 'Patch again';
+  else UI.runBtn.textContent = count > 1 ? `Patch ${count} files` : 'Run patch';
+}
+
+function addFiles(files) {
+  const added = [];
+  for (const file of files) {
+    const known = queue.some(({ file: f }) =>
+      f.name === file.name && f.size === file.size && f.lastModified === file.lastModified);
+    if (known) {
+      logLine(`already in the list: ${file.name}`);
+      continue;
+    }
+    const item = { file, state: 'waiting', result: null };
+    buildRow(item);
+    queue.push(item);
+    setItemState(item, 'waiting');
+    added.push(file);
+    logLine(`selected ${file.name} (${formatBytes(file.size)})`);
+  }
+  if (added.length && !running) {
+    setStatus('info', added.length === 1 ? `loaded: ${added[0].name}` : `loaded ${plural(added.length, 'file')}`);
+  }
+}
+
+function buildRow(item) {
+  const make = (tag, className, props = {}) =>
+    Object.assign(document.createElement(tag), { className, ...props });
+  item.row = make('li', 'file-row');
+  item.open = make('button', 'file-open', { type: 'button', title: item.file.name });
+  item.sub = make('span', 'file-sub');
+  item.error = make('p', 'file-error');
+  item.open.append(make('span', 'file-name', { textContent: item.file.name }), item.sub);
+  item.remove = make('button', 'chip-remove', { type: 'button', title: 'Remove file' });
+  item.remove.setAttribute('aria-label', `Remove ${item.file.name}`);
+  item.remove.innerHTML = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9"/></svg>';
+  item.open.addEventListener('click', () => {
+    userPicked = true;
+    showResult(item);
+  });
+  item.remove.addEventListener('click', () => removeItems([item]));
+  item.row.append(item.open, item.remove, item.error);
+  UI.fileList.appendChild(item.row);
+}
+
+function dropResult(item) {
+  if (item.result) URL.revokeObjectURL(item.result.url);
+  item.result = null;
+}
+
+function removeItems(items) {
+  for (const item of items) {
+    dropResult(item);
+    item.row.remove();
+  }
+  queue = queue.filter(item => !items.includes(item));
+  if (items.includes(shown)) showResult(inState('done').pop() || null);
+  syncQueue();
+  if (!queue.length) {
+    clearStatus();
+    setProgress(null);
+  }
+}
+
+UI.clearBtn.addEventListener('click', () => removeItems([...queue]));
+
+UI.dropzone.addEventListener('click', () => UI.fileInput.click());
+UI.dropzone.addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); UI.fileInput.click(); }
+});
+UI.dropzone.addEventListener('dragover', e => {
+  e.preventDefault();
+  UI.dropzone.classList.add('dragover');
+});
+UI.dropzone.addEventListener('dragleave', () => UI.dropzone.classList.remove('dragover'));
+UI.dropzone.addEventListener('drop', e => {
+  e.preventDefault();
+  UI.dropzone.classList.remove('dragover');
+  addFiles(e.dataTransfer.files);
+});
+UI.fileInput.addEventListener('change', () => {
+  addFiles([...UI.fileInput.files]);
+  UI.fileInput.value = '';
+});
+/* --------------------------------------------------------------- download */
+
+// Browsers can drop downloads that start too close together.
+const SAVE_GAP_MS = 350;
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// The URL stays valid until the file is removed or patched again, so a browser
+// prompt about multiple downloads cannot outlive it.
+function download({ url, filename }) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function outputNameFor(file) {
+  const stem = file.name.replace(/\.[^/.]+$/, '') || file.name;
+  return `${stem}_patched.mp4`;
+}
+
+/* ------------------------------------------------------------ telemetry */
+
+function showSeconds(el, text) {
+  const unit = Object.assign(document.createElement('span'), { className: 'unit', textContent: 's' });
+  el.replaceChildren(text, unit);
+}
+
+function showResult(item) {
+  shown = item;
+  for (const other of queue) other.row.classList.toggle('shown', other === item);
+  UI.telemetryEmpty.style.display = item ? 'none' : '';
+  UI.telemetry.style.display = item ? '' : 'none';
+  UI.teleStamp.textContent = item ? item.result.time : '';
+  if (!item) return;
+
+  const { summary, filename, tracks } = item.result;
+  UI.tSamples.textContent = formatInt(summary.audioSamples);
+  UI.tDropped.textContent = formatInt(summary.droppedSamples);
+  const delta = summary.avDifferenceS;
+  showSeconds(UI.tDelta, signedFormat(delta));
+  UI.tShift.textContent = signedFormat(summary.moovDelta);
+  UI.tRelayout.textContent = summary.relayout ? 'Full' : 'In-place';
+  UI.tSize.textContent = formatBytes(summary.outputSize);
+
+  showSeconds(UI.rVideo, summary.videoDurationS.toFixed(3));
+  showSeconds(UI.rAudio, summary.audioDurationS.toFixed(3));
+  UI.rMvhd.textContent = `${formatInt(summary.mvhdDuration)} @ 1000 Hz`;
+  UI.rPriming.textContent = `${formatInt(summary.primingFrames)} frame(s)`;
+  UI.rKept.textContent = `${formatInt(summary.keptSamples)} / ${formatInt(summary.audioSamples)}`;
+
+  const source = Object.fromEntries(tracks);
+  UI.srcVideo.textContent = source.video || '';
+  UI.srcAudio.textContent = source.audio || '';
+
+  UI.downloadName.textContent = filename;
+  UI.downloadRow.classList.add('active');
+}
+
+/* --------------------------------------------------------------- run */
+
+function readParams() {
+  const tailFrames = Number(UI.tailFrames.value);
+  const pceSamples = Number(UI.pceSamples.value);
+  if (!Number.isInteger(tailFrames) || tailFrames < 0) {
+    throw new PatcherError('tail frames must be an integer >= 0');
+  }
+  if (!Number.isInteger(pceSamples) || pceSamples < 0) {
+    throw new PatcherError('pce samples must be an integer >= 0');
+  }
+  const tag = UI.artTag.value.trim();
+  return {
+    tailFrames,
+    pceSamples,
+    duplicateAudio: UI.duplicateAudio.checked,
+    tag: tag || null,
+  };
+}
+
+async function patchItem(item, params, onProgress) {
+  dropResult(item);
+  setItemState(item, 'running', 'patching');
+  let tracks = [];
+  try {
+    const { output, summary } = await patchFile(item.file, params, {
+      progress: onProgress,
+      log: m => logLine(m),
+      trackReport: rows => { tracks = rows; },
+    });
+    const filename = outputNameFor(item.file);
+    item.result = {
+      summary,
+      filename,
+      tracks,
+      url: URL.createObjectURL(new Blob([output], { type: 'video/mp4' })),
+      time: new Date().toTimeString().slice(0, 8),
+    };
+    setItemState(item, 'done', 'patched');
+    if (!userPicked) showResult(item);
+    download(item.result);
+    logLine(`download started: ${filename} (${formatBytes(output.length)})`, 'ok');
+  } catch (err) {
+    const message = err instanceof PatcherError
+      ? err.message
+      : `unexpected error: ${err && err.message ? err.message : String(err)}`;
+    setItemState(item, 'failed');
+    item.error.textContent = message;
+    logLine(`${item.file.name}: ${message}`, 'err');
+    if (item === shown) showResult(inState('done').pop() || null);
+  }
+}
+
+async function run() {
+  if (running || !queue.length) return;
+  let params;
+  try {
+    params = readParams();
+  } catch (err) {
+    setStatus('error', err.message);
+    return;
+  }
+  // Patch what is waiting; with nothing waiting, patch the whole list again.
+  if (!inState('waiting').length) queue.forEach(item => setItemState(item, 'waiting'));
+  running = true;
+  userPicked = false;
+  logLine(`run start: ${plural(inState('waiting').length, 'file')}, tail=${params.tailFrames} pce=${params.pceSamples} dup=${params.duplicateAudio ? 'on' : 'off'}${params.tag ? ` tag='${params.tag}'` : ' (no tag)'}`);
+
+  // Files added or removed while this runs are picked up by the next pass.
+  const finished = [];
+  for (let item; (item = inState('waiting')[0]);) {
+    const total = finished.length + inState('waiting').length;
+    setStatus('info', total > 1 ? `patching ${finished.length + 1} of ${total}: ${item.file.name}` : `patching ${item.file.name}`);
+    const onProgress = pct => setProgress((finished.length + pct / 100) / total * 100);
+    onProgress(4);
+    await patchItem(item, params, onProgress);
+    finished.push(item);
+    if (inState('waiting').length) await pause(SAVE_GAP_MS);
+  }
+
+  running = false;
+  syncQueue();
+  const failed = finished.filter(item => item.state === 'failed');
+  const patched = finished.length - failed.length;
+  setProgress(patched ? 100 : null);
+  if (!failed.length) {
+    setStatus('ok', patched === 1 ? `patched, downloading ${finished[0].result.filename}` : `patched ${plural(patched, 'file')}, downloading all`);
+  } else if (finished.length === 1) {
+    setStatus('error', 'not patched, see the reason under the file');
+  } else {
+    setStatus('error', `${patched} patched, ${failed.length} failed; see the reason under each file`);
+  }
+}
+
+UI.runBtn.addEventListener('click', run);
+
+UI.redownloadBtn.addEventListener('click', () => {
+  if (shown) download(shown.result);
+});
+
+UI.saveAllBtn.addEventListener('click', () => {
+  inState('done').forEach((item, i) => setTimeout(() => item.result && download(item.result), i * SAVE_GAP_MS));
+});
+})();
+</script>
+</body>
+</html>
