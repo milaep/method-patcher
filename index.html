@@ -462,14 +462,21 @@
               <span class="name">Silent tail frames</span>
               <span class="hint">AAC frames appended, 1024 samples each</span>
             </label>
-            <input type="number" id="tailFrames" value="18" min="0" max="10000" step="1" inputmode="numeric">
+            <input type="number" id="tailFrames" value="0" min="0" max="10000" step="1" inputmode="numeric">
           </div>
           <div class="field">
             <label for="pceSamples">
               <span class="name">PCE samples</span>
               <span class="hint">Last N samples use the PCE sample description</span>
             </label>
-            <input type="number" id="pceSamples" value="8" min="0" max="10000" step="1" inputmode="numeric">
+            <input type="number" id="pceSamples" value="0" min="0" max="10000" step="1" inputmode="numeric">
+          </div>
+          <div class="field">
+            <label for="inbandSamples">
+              <span class="name">In-band PCE samples</span>
+              <span class="hint">Last N samples get an in-band PCE prefix and move to a second mdat (E default 4; [H] verified for 48 kHz stereo only)</span>
+            </label>
+            <input type="number" id="inbandSamples" value="4" min="0" max="10000" step="1" inputmode="numeric">
           </div>
           <div class="toggle-row">
             <label for="duplicateAudio">
@@ -477,7 +484,7 @@
               <span class="hint">Second track, sharing the same audio bytes</span>
             </label>
             <div class="toggle">
-              <input type="checkbox" id="duplicateAudio" checked>
+              <input type="checkbox" id="duplicateAudio">
               <span class="track"></span>
               <span class="knob"></span>
             </div>
@@ -526,6 +533,7 @@
               <div class="tele-row"><dt>moov byte shift</dt><dd id="tShift"></dd></div>
               <div class="tele-row"><dt>Dropped samples</dt><dd id="tDropped"></dd></div>
               <div class="tele-row"><dt>Relayout mode</dt><dd id="tRelayout"></dd></div>
+              <div class="tele-row"><dt>In-band PCE</dt><dd id="tInband"></dd></div>
               <div class="tele-row"><dt>Priming kept</dt><dd id="rPriming"></dd></div>
               <div class="tele-row"><dt>mvhd duration</dt><dd id="rMvhd"></dd></div>
               <div class="tele-row"><dt>Source video</dt><dd id="srcVideo"></dd></div>
@@ -2004,6 +2012,42 @@ function pcePayloadBytes(channels, sampleRate) {
   return w.toBytes();
 }
 
+/**
+ * In-band program config element prefix for preset E (7 bytes for stereo).
+ * Layout observed in reference/new_patcher_261226.mp4: a0 98 08 00 04 00 00
+ * for 48 kHz stereo - id_syn_ele 5, tag 0, object_type 1 (AAC LC), sf index,
+ * 0 front / 1 side element, side is_cpe for stereo, tag 0, comment bytes.
+ * [H] Verified for 48 kHz stereo only; mono and other rates are unverified.
+ */
+function inbandPceBytes(channels, sampleRate) {
+  if (channels !== 1 && channels !== 2) {
+    throw new UnsupportedInputError(
+      `in-band PCE prefix supports 1 or 2 channels, got ${channels}`);
+  }
+  if (!(sampleRate in SF_INDEX)) {
+    throw new UnsupportedInputError(
+      `sample rate ${sampleRate} has no AAC sampling frequency index`);
+  }
+  const w = new BitWriter();
+  w.write(5, 3);                          // id_syn_ele: ID_PCE
+  w.write(0, 4);                          // element_instance_tag
+  w.write(1, 2);                          // object_type: AAC LC
+  w.write(SF_INDEX[sampleRate], 4);
+  w.write(0, 4);                          // num_front_channel_elements
+  w.write(1, 4);                          // num_side_channel_elements
+  w.write(0, 4);                          // num_back_channel_elements
+  w.write(0, 2);                          // num_lfe_channel_elements
+  w.write(0, 3);                          // num_assoc_data_elements
+  w.write(0, 4);                          // num_valid_cc_elements
+  w.write(0, 1);                          // mono_mixdown_present
+  w.write(0, 1);                          // stereo_mixdown_present
+  w.write(0, 1);                          // matrix_mixdown_idx_present
+  w.write(channels === 2 ? 1 : 0, 1);     // side element: CPE / SCE
+  w.write(0, 4);                          // side element instance tag
+  w.write(0, 8);                          // comment_field_bytes
+  return w.toBytes();
+}
+
 /** Extract the fields needed to rebuild the esds of an mp4a sample entry. */
 function parseEsds(entry) {
   const i = indexOfBytes(entry, asciiBytes('esds'));
@@ -2362,6 +2406,112 @@ function buildStsd(audioTrak, tables, pceSamples) {
   stsdBox.payload = writeStsd(vflags, newEntries);
 }
 
+/**
+ * Preset E: prepend an in-band PCE prefix to the last N audio samples and
+ * prepare them to move into a second mdat at EOF. Returns
+ * { payload, sizes } where sizes are the new sizes of the moved samples.
+ */
+function applyInbandPce(audioTrak, tables, mdatPayload, payloadStart, inbandSamples, pceSamples) {
+  const [, entries] = readStsd(tables.stsd.payload);
+  if (!entries.length) throw new MalformedBoxError('audio stsd has no sample entries');
+  const [channels, sampleRate] = audioStsdInfo(entries[0]);
+  const prefix = inbandPceBytes(channels, sampleRate);
+
+  const stsz = readStsz(tables.stsz.payload);
+  const sizes = sampleSizeList(stsz);
+  const total = sizes.length;
+  if (inbandSamples <= 0 || inbandSamples > total) {
+    throw new UnsupportedInputError(
+      `in-band PCE needs 1..${total} audio samples, got ${inbandSamples}`);
+  }
+
+  const stsc = readStsc(tables.stsc.payload);
+  const offsets = readStco(tables.stcoBox);
+  const locs = sampleLocations(sizes, stsc, offsets);
+
+  const appendedParts = [];
+  const appendedSizes = [];
+  for (const [off, size] of locs.slice(total - inbandSamples)) {
+    const rel = off - payloadStart;
+    if (rel < 0 || rel + size > mdatPayload.length) {
+      throw new UnsupportedInputError(
+        'in-band PCE: last audio samples are outside the base mdat payload');
+    }
+    const part = concatBytes([prefix, mdatPayload.subarray(rel, rel + size)]);
+    appendedParts.push(part);
+    appendedSizes.push(part.length);
+  }
+  const appendedPayload = concatBytes(appendedParts);
+
+  const newSizes = sizes.slice(0, total - inbandSamples).concat(appendedSizes);
+  const cutoff = total - inbandSamples;
+  const newChunks = [];
+  let sampleIndex = 0;
+  for (const [perChunk, chunkOffset] of chunkMap(stsc, offsets)) {
+    if (sampleIndex + perChunk <= cutoff) {
+      newChunks.push([perChunk, chunkOffset]);
+    } else if (sampleIndex >= cutoff) {
+      for (let i = 0; i < perChunk; i++) {
+        newChunks.push([1, locs[sampleIndex + i][0]]);
+      }
+    } else {
+      const keep = cutoff - sampleIndex;
+      newChunks.push([keep, chunkOffset]);
+      for (let i = keep; i < perChunk; i++) {
+        newChunks.push([1, locs[sampleIndex + i][0]]);
+      }
+    }
+    sampleIndex += perChunk;
+  }
+  if (sampleIndex !== total) {
+    throw new MalformedBoxError('audio chunks do not cover the audio samples');
+  }
+
+  tables.stsz.payload = writeStsz({ defaultSize: 0, sampleCount: total, sizes: newSizes });
+  tables.stcoBox.payload = writeStcoPayload(
+    newChunks.map(c => c[1]), tables.stcoBox.type === 'co64');
+  tables.stsc.payload = writeStsc(stscEntries(newChunks, total, pceSamples));
+  return { payload: appendedPayload, sizes: appendedSizes };
+}
+
+/**
+ * Append the preset E second mdat at EOF and point the trailing audio chunks
+ * (one per moved sample) at its payload. Returns its payload offset.
+ */
+function appendInbandMdat(tree, appendedPayload, appendedSizes) {
+  if (8 + appendedPayload.length > U32_MAX) {
+    throw new UnsupportedInputError('in-band PCE second mdat exceeds the 4 GiB box limit');
+  }
+  const baseLen = sumSizes(tree, 0, tree.length);
+  const payloadStart = baseLen + 8;
+  const offsets = [];
+  let position = payloadStart;
+  for (const size of appendedSizes) {
+    offsets.push(position);
+    position += size;
+  }
+
+  const moov = find(tree, 'moov');
+  for (const trak of findAll(moov, 'trak')) {
+    const hdlr = find(trak, 'mdia', 'hdlr');
+    if (!hdlr || readHdlr(hdlr.payload)[1] !== 'soun') continue;
+    const stbl = find(trak, 'mdia', 'minf', 'stbl');
+    const stcoBox = find(stbl, 'stco') || find(stbl, 'co64');
+    if (!stcoBox) throw new MalformedBoxError('audio stbl lacks stco/co64');
+    const chunkOffsets = readStco(stcoBox);
+    if (chunkOffsets.length < offsets.length) {
+      throw new MalformedBoxError('audio stco has fewer chunks than in-band samples');
+    }
+    for (let i = 0; i < offsets.length; i++) {
+      chunkOffsets[chunkOffsets.length - offsets.length + i] = offsets[i];
+    }
+    stcoBox.payload = writeStcoPayload(chunkOffsets, stcoBox.type === 'co64');
+  }
+
+  tree.push(makeBox('mdat', appendedPayload));
+  return payloadStart;
+}
+
 /* ---------------------------------------------------------- mdat surgery */
 
 function mdatPayloadStart(tree, mdat) {
@@ -2473,7 +2623,7 @@ function newMetaBox() {
 }
 
 /** Ensure moov/udta/meta/ilst exists with ©too and (if given) ©ART. */
-function updateMetadataBlock(moov, tag) {
+function updateMetadataBlock(moov, tag, addMuxerTag = true) {
   let udta = find(moov, 'udta');
   if (!udta || !udta.isContainer) {
     udta = new Box('udta');
@@ -2493,7 +2643,7 @@ function updateMetadataBlock(moov, tag) {
     ilst.isContainer = true;
     meta.children.push(ilst);
   }
-  if (!ilst.children.some(c => c.type === '©too')) {
+  if (addMuxerTag && !ilst.children.some(c => c.type === '©too')) {
     const too = new Box('©too');
     too.children = [dataBox(ENCODER_TAG)];
     too.isContainer = true;
@@ -2509,6 +2659,30 @@ function updateMetadataBlock(moov, tag) {
       ilst.children.push(newArt);
     }
   }
+}
+
+/** Preset E metadata: ensure udta/meta/ilst exists with an empty ilst (no ©too). */
+function resetMetadataForBitexact(moov) {
+  let udta = find(moov, 'udta');
+  if (!udta || !udta.isContainer) {
+    udta = new Box('udta');
+    udta.children = [newMetaBox()];
+    udta.isContainer = true;
+    moov.children.push(udta);
+  }
+  let meta = find(udta, 'meta');
+  if (!meta || !meta.isContainer) {
+    meta = newMetaBox();
+    udta.children.push(meta);
+  }
+  let ilst = find(meta, 'ilst');
+  if (!ilst || !ilst.isContainer) {
+    ilst = new Box('ilst');
+    ilst.children = [];
+    ilst.isContainer = true;
+    meta.children.push(ilst);
+  }
+  ilst.children = [];
 }
 
 /* -------------------------------------------------------------- main entry */
@@ -2546,10 +2720,15 @@ function buildTree(tree, params) {
     pceSamples: params.pceSamples,
     duplicateAudio: params.duplicateAudio,
     tag: params.tag || '',
+    inbandPceSamples: params.inbandPceSamples || 0,
+    bitexact: !!params.bitexact,
     droppedSamples: 0,
     primingFrames: 0,
     relayout: false,
   };
+  if ((params.inbandPceSamples || 0) < 0) {
+    throw new UnsupportedInputError('in-band PCE sample count must be >= 0');
+  }
 
   const mdat = tree.find(b => b.type === 'mdat');
   if (!mdat) throw new MalformedBoxError('base file has no mdat box');
@@ -2625,6 +2804,16 @@ function buildTree(tree, params) {
 
   buildStsd(audioTrak, tables, params.pceSamples);
 
+  let inband = null;
+  if ((params.inbandPceSamples || 0) > 0) {
+    const [, entries] = readStsd(tables.stsd.payload);
+    const [channels, sampleRate] = audioStsdInfo(entries[0]);
+    summary.inbandPrefixBytes = inbandPceBytes(channels, sampleRate).length;
+    inband = applyInbandPce(
+      audioTrak, tables, mdat.payload, payloadStart,
+      params.inbandPceSamples, params.pceSamples);
+  }
+
   if (params.duplicateAudio) {
     const trak3 = structuredClone(audioTrak);
     const traks = findAll(moov, 'trak');
@@ -2657,8 +2846,9 @@ function buildTree(tree, params) {
     summary.audioDurationS = audioMdhd.duration / audioMdhd.timescale;
   }
 
+  if (params.bitexact) resetMetadataForBitexact(moov);
   if (params.tailFrames > 0 || params.duplicateAudio || params.tag) {
-    updateMetadataBlock(moov, params.tag);
+    updateMetadataBlock(moov, params.tag, !params.bitexact);
   }
 
   const finalTraks = findAll(moov, 'trak');
@@ -2676,6 +2866,10 @@ function buildTree(tree, params) {
   const delta = boxSize(moov) - oldMoovSize;
   summary.moovDelta = delta;
   if (delta) shiftChunkOffsets(tree, delta);
+
+  if (inband) {
+    summary.inbandMdatOffset = appendInbandMdat(tree, inband.payload, inband.sizes);
+  }
 
   return summary;
 }
@@ -2711,11 +2905,14 @@ async function patchFile(file, params, hooks) {
   hooks.progress(45);
   await yieldFrame();
 
-  log(`stage 2-8: tail=${params.tailFrames} pce=${params.pceSamples} dup=${params.duplicateAudio ? 'on' : 'off'}${params.tag ? ` tag='${params.tag}'` : ''}`);
+  log(`stage 2-8: tail=${params.tailFrames} pce=${params.pceSamples} inband=${params.inbandPceSamples} dup=${params.duplicateAudio ? 'on' : 'off'}${params.tag ? ` tag='${params.tag}'` : ''}`);
   const summary = buildTree(tree, params);
   log(summary.relayout
     ? 'mdat surgery: full relayout (1 sample per chunk)'
     : 'mdat surgery: in-place (contiguous suffix trim)');
+  if (summary.inbandPceSamples) {
+    log(`in-band PCE: ${summary.inbandPceSamples} samples, ${summary.inbandPrefixBytes} B prefix, second mdat at ${summary.inbandMdatOffset}`);
+  }
   hooks.progress(72);
   await yieldFrame();
 
@@ -2769,6 +2966,7 @@ const UI = {
   clearBtn: $('clearBtn'),
   tailFrames: $('tailFrames'),
   pceSamples: $('pceSamples'),
+  inbandSamples: $('inbandSamples'),
   artTag: $('artTag'),
   duplicateAudio: $('duplicateAudio'),
   runBtn: $('runBtn'),
@@ -2784,6 +2982,7 @@ const UI = {
   tDelta: $('tDelta'),
   tShift: $('tShift'),
   tRelayout: $('tRelayout'),
+  tInband: $('tInband'),
   tSize: $('tSize'),
   rVideo: $('rVideo'),
   rAudio: $('rAudio'),
@@ -2998,6 +3197,9 @@ function showResult(item) {
   showSeconds(UI.tDelta, signedFormat(delta));
   UI.tShift.textContent = signedFormat(summary.moovDelta);
   UI.tRelayout.textContent = summary.relayout ? 'Full' : 'In-place';
+  UI.tInband.textContent = summary.inbandPceSamples
+    ? `${summary.inbandPceSamples} (prefix ${summary.inbandPrefixBytes} B, mdat @ ${formatInt(summary.inbandMdatOffset)})`
+    : 'none';
   UI.tSize.textContent = formatBytes(summary.outputSize);
 
   showSeconds(UI.rVideo, summary.videoDurationS.toFixed(3));
@@ -3019,11 +3221,15 @@ function showResult(item) {
 function readParams() {
   const tailFrames = Number(UI.tailFrames.value);
   const pceSamples = Number(UI.pceSamples.value);
+  const inbandSamples = Number(UI.inbandSamples.value);
   if (!Number.isInteger(tailFrames) || tailFrames < 0) {
     throw new PatcherError('tail frames must be an integer >= 0');
   }
   if (!Number.isInteger(pceSamples) || pceSamples < 0) {
     throw new PatcherError('pce samples must be an integer >= 0');
+  }
+  if (!Number.isInteger(inbandSamples) || inbandSamples < 0) {
+    throw new PatcherError('in-band PCE samples must be an integer >= 0');
   }
   const tag = UI.artTag.value.trim();
   return {
@@ -3031,6 +3237,10 @@ function readParams() {
     pceSamples,
     duplicateAudio: UI.duplicateAudio.checked,
     tag: tag || null,
+    inbandPceSamples: inbandSamples,
+    // Standalone settings default to preset E (in-band PCE): bitexact metadata
+    // (empty ilst, no ©too). With in-band 0 the old A-D metadata behavior stays.
+    bitexact: inbandSamples > 0,
   };
 }
 
@@ -3080,7 +3290,7 @@ async function run() {
   if (!inState('waiting').length) queue.forEach(item => setItemState(item, 'waiting'));
   running = true;
   userPicked = false;
-  logLine(`run start: ${plural(inState('waiting').length, 'file')}, tail=${params.tailFrames} pce=${params.pceSamples} dup=${params.duplicateAudio ? 'on' : 'off'}${params.tag ? ` tag='${params.tag}'` : ' (no tag)'}`);
+  logLine(`run start: ${plural(inState('waiting').length, 'file')}, tail=${params.tailFrames} pce=${params.pceSamples} inband=${params.inbandPceSamples} dup=${params.duplicateAudio ? 'on' : 'off'}${params.tag ? ` tag='${params.tag}'` : ' (no tag)'}`);
 
   // Files added or removed while this runs are picked up by the next pass.
   const finished = [];
