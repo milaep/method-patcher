@@ -148,6 +148,18 @@
     text-transform: uppercase;
   }
   .card-note { min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 12px; color: var(--lifted-slate); }
+  .v2-notice {
+    margin: 0 0 20px;
+    padding: 14px 16px;
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius-card);
+    background: var(--obsidian-canvas-low);
+    color: var(--cool-gray);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .v2-notice strong { color: var(--pure-white); }
+  .v2-notice code { font-family: var(--font-mono); font-size: 13px; color: var(--pure-white); }
 
   .btn {
     min-height: 44px;
@@ -420,12 +432,20 @@
     </div>
     <div class="topbar-meta">
       <span>H.264 + AAC only</span>
-      <span>container-level patch, no re-encode</span>
+      <span>A–E presets; V2 needs CLI/server</span>
     </div>
   </div>
 </header>
 
 <main class="shell">
+  <div class="v2-notice" role="note">
+    <strong>Preset V2 is not available in this single-file offline build.</strong>
+    V2 (default in the CLI and local server UI) re-encodes audio to AAC 256k, extracts and
+    embeds a TIFF video track, and writes the LFE PCE prefix; it needs ffmpeg, so it is
+    only offered by <code>python -m patcher</code> and <code>python -m patcher serve</code>.
+    This page keeps the A–E controls with preset E as the default (no tail, in-band PCE on
+    the last 4 samples, bitexact metadata).
+  </div>
   <div class="columns">
 
     <!-- left column: file + settings -->
@@ -455,6 +475,7 @@
       <section class="card" aria-labelledby="settingsTitle">
         <div class="card-head">
           <h2 class="card-title" id="settingsTitle">Settings</h2>
+          <span class="card-note">A–E only · E default</span>
         </div>
         <div class="param-grid">
           <div class="field">
